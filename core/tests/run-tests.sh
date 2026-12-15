@@ -64,6 +64,17 @@ if command -v curl >/dev/null; then
   curl -fsS -X POST "http://127.0.0.1:$PORT/api/start/hello-stub" | grep -q OK || fail "http start"
   wait_state hello-stub RUNNING; ctl stop hello-stub >/dev/null; wait_state hello-stub EXITED_OK
 fi
+echo "== phone app + JSON state"
+if command -v curl >/dev/null; then
+  curl -fsS "http://127.0.0.1:$PORT/api/state.json" > "$DEV/state.json" || fail "state.json"
+  if command -v python3 >/dev/null; then python3 -m json.tool "$DEV/state.json" >/dev/null || fail "state.json is not valid JSON"; fi
+  grep -q '"name":"hello-stub"' "$DEV/state.json" || fail "state.json content"
+  curl -fsS "http://127.0.0.1:$PORT/" | grep -q '<title>flippa</title>' || fail "web app not served"
+  curl -fsS "http://127.0.0.1:$PORT/manifest.webmanifest" | grep -q standalone || fail "manifest"
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/../etc/passwd")
+  [ "$code" = 404 ] || fail "path traversal not blocked ($code)"
+  curl -fsS -X POST "http://127.0.0.1:$PORT/api/key/down" | grep -q OK || fail "key inject"
+fi
 echo "== rescan picks up a new module without restart"
 mkdir -p "$DEV/modules/late"; cp "$DEV/modules/ok/module.so" "$DEV/modules/late/"
 printf '[module]\nname = "late"\nversion = "1.0.0"\nabi = 1\n' > "$DEV/modules/late/manifest.toml"

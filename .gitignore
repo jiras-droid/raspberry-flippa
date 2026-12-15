@@ -7,3 +7,4 @@ image/out/
 *.so
 *.img
 *.img.xz
+*.phone.txt

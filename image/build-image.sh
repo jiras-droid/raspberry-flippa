@@ -30,6 +30,10 @@ done
 if [ -z "${FIRST_USER_PASS:-}" ] || [ "$FIRST_USER_PASS" = "CHANGE_ME" ]; then
   echo "Set FIRST_USER_PASS in $CONF first." >&2; exit 1
 fi
+if [ ${#AP_PSK} -lt 8 ] || [ "$AP_PSK" = "CHANGE_ME_TOO" ]; then
+  echo "Set AP_PSK (8+ characters) in $CONF first - it protects the phone hotspot." >&2; exit 1
+fi
+[ -n "${WEB_TOKEN:-}" ] || WEB_TOKEN=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-16)
 case "$WORK" in /mnt/[a-z]/*) echo "WARNING: building on a Windows drive (NTFS) fails. Clone the repo inside WSL (~/)." >&2; exit 1;; esac
 
 echo "== 1/4 cross-compile core + modules"
@@ -89,21 +93,53 @@ rm -rf "$WORK/data" "$WORK/recovery" 2>/dev/null || sudo rm -rf "$WORK/data" "$W
 D=$WORK/data R=$WORK/recovery
 mkdir -p "$D"/{modules,captures,config/modules,config/system-connections,logs/modules} "$R"/{core,updates}
 cp -a "$ROOT/libfz/out/hello-stub" "$D/modules/"
-cat > "$D/config/flippa.conf" <<'C'
+cat > "$D/config/flippa.conf" <<C
 # Persistent overrides for /etc/flippa/flippa.conf. Same format; only put the
 # keys you want to change here. Restart: sudo systemctl restart flippa
 #[core]
 #autostart = "hello-stub"
-#[http]
-#bind = "0.0.0.0"
-#token = "pick-a-secret"
+
+# Phone control: reachable on every interface (hotspot, Wi-Fi, USB), port 80.
+[http]
+bind = "0.0.0.0"
+port = 80
+token = "$WEB_TOKEN"
 C
+cat > "$D/config/system-connections/flippa-hotspot.nmconnection" <<W
+# Fallback hotspot for phone control: used when no preferred network is in range.
+[connection]
+id=flippa-hotspot
+type=wifi
+autoconnect=true
+autoconnect-priority=-10
+
+[wifi]
+mode=ap
+ssid=$AP_SSID
+band=bg
+channel=6
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=$AP_PSK
+proto=rsn
+pairwise=ccmp
+group=ccmp
+
+[ipv4]
+method=shared
+address1=10.42.0.1/24
+
+[ipv6]
+method=ignore
+W
 if [ -n "${WIFI_SSID:-}" ]; then
   cat > "$D/config/system-connections/flippa-wifi.nmconnection" <<W
 [connection]
 id=$WIFI_SSID
 type=wifi
 autoconnect=true
+autoconnect-priority=10
 
 [wifi]
 mode=infrastructure
@@ -146,6 +182,8 @@ else
 fi
 (cd "$OUT" && sha256sum "$(basename "$FINAL")" > "$(basename "$FINAL").sha256")
 if [ $XZ = 1 ]; then xz -T0 -k -f "$FINAL"; fi
+printf 'hotspot: %s\nhotspot password: %s\nphone app: http://10.42.0.1/?token=%s\n' "$AP_SSID" "$AP_PSK" "$WEB_TOKEN" > "$FINAL.phone.txt"
 echo
 echo "DONE: $FINAL"
+echo "Phone: join Wi-Fi '$AP_SSID', open  http://10.42.0.1/?token=$WEB_TOKEN   (also saved in $(basename "$FINAL").phone.txt)"
 echo "Flash it with Raspberry Pi Imager (Use custom) or balenaEtcher."

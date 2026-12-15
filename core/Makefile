@@ -18,7 +18,7 @@ RUN_SRC  := src/runner.c src/conf.c $(HAL_SRC)
 all: $(BUILD)/flippa $(BUILD)/flippa-runner $(BUILD)/flippactl
 
 $(BUILD)/flippa: $(CORE_SRC) $(wildcard src/*.h) $(wildcard include/flippa/*.h) | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(LDFLAGS)
+	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(LDFLAGS) -lm
 
 # The runner exports nothing to modules except the host table, so no -rdynamic.
 $(BUILD)/flippa-runner: $(RUN_SRC) $(wildcard src/*.h) $(wildcard src/hal/*.h) $(wildcard include/flippa/*.h) | $(BUILD)
@@ -49,6 +49,8 @@ install: all
 	install -Dm644 include/flippa/hal.h    $(DESTDIR)$(PREFIX)/include/flippa/hal.h
 	install -Dm644 systemd/flippa.service  $(DESTDIR)/etc/systemd/system/flippa.service
 	install -Dm644 config/flippa.conf      $(DESTDIR)/etc/flippa/flippa.conf
+	install -d $(DESTDIR)$(PREFIX)/share/flippa/web
+	install -m644 web/*                    $(DESTDIR)$(PREFIX)/share/flippa/web/
 
 # Core update tarball for `flippa-recovery core-update` (binaries only, no config)
 ARCH ?= $(if $(CROSS),$(patsubst %-linux-gnu-,%,$(CROSS)),$(shell uname -m))

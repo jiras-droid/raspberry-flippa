@@ -12,5 +12,6 @@ int  ui_fill_pollfds(struct pollfd *p, int max);
 int  ui_handle_fd(int fd);   /* 1 if fd was a UI input */
 void ui_key(fz_key_t k);
 void ui_render(int force);
+void ui_tick(void);          /* every 100 ms: animations, game, refresh */
 fz_key_t ui_key_from_name(const char *s);
 #endif

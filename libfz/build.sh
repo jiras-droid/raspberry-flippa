@@ -90,7 +90,8 @@ for m in "${MANIFESTS[@]}"; do
   if [ "$MODE" = test ]; then
     make -s -f mk/module.mk MODULE_DIR="$dir" OUT="out/test-$name" CROSS="" test
   else
-    make -s -f mk/module.mk MODULE_DIR="$dir" OUT="$out" CROSS="$CROSS" "$out/module.so"
+    # -B: always rebuild, so switching between --native and cross never reuses a stale .so
+    make -s -B -f mk/module.mk MODULE_DIR="$dir" OUT="$out" CROSS="$CROSS" "$out/module.so"
     tar -C out -czf "out/$name-$ver.tar.gz" "$name"
     echo "   -> $out/ and out/$name-$ver.tar.gz"
   fi

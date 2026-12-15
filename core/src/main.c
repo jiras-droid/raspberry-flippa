@@ -9,7 +9,7 @@
  *
  * Single-threaded poll() loop:
  *   signalfd  SIGCHLD -> reap modules, SIGTERM/INT -> shutdown, SIGHUP -> rescan
- *   timerfd   250 ms   -> module watchdog, UI refresh, systemd watchdog ping
+ *   timerfd   100 ms   -> module watchdog, UI animation/refresh, systemd watchdog ping
  *   module status pipes, UI input devices, control socket, HTTP
  */
 #define _GNU_SOURCE
@@ -72,6 +72,9 @@ static void cfg_defaults(void)
     g_cfg.ui_cols = 16;
     g_cfg.ui_rows = 8;
     g_cfg.ui_enabled = 1;
+    g_cfg.ui_color = 1;
+    g_cfg.ui_splash = 1;
+    snprintf(g_cfg.http_web_dir, sizeof g_cfg.http_web_dir, "/usr/share/flippa/web");
     g_cfg.http_enabled = 1;
     snprintf(g_cfg.http_bind, sizeof g_cfg.http_bind, "127.0.0.1");
     g_cfg.http_port = 8080;
@@ -97,6 +100,9 @@ static void cfg_apply(conf_t *c)
     S(ui_tty, "ui.tty");
     S(ui_input, "ui.input");
     B(ui_keyboard_tty, "ui.keyboard_tty");
+    B(ui_color, "ui.color");
+    B(ui_splash, "ui.splash");
+    S(http_web_dir, "http.web_dir");
     I(ui_cols, "ui.cols");
     I(ui_rows, "ui.rows");
     B(http_enabled, "http.enabled");
@@ -178,6 +184,7 @@ int main(int argc, char **argv)
         self_dir(sd, sizeof sd);
         snprintf(g_cfg.data_dir, sizeof g_cfg.data_dir, "%s", dev);
         snprintf(g_cfg.runner, sizeof g_cfg.runner, "%s/flippa-runner", sd);
+        snprintf(g_cfg.http_web_dir, sizeof g_cfg.http_web_dir, "%s/../web", sd);
         snprintf(g_cfg.ctl_sock, sizeof g_cfg.ctl_sock, "%s/run/ctl.sock", dev);
         snprintf(g_cfg.ui_tty, sizeof g_cfg.ui_tty, "-");
         snprintf(g_cfg.ui_input, sizeof g_cfg.ui_input, "none");
@@ -229,7 +236,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     int sfd = signalfd(-1, &set, SFD_CLOEXEC | SFD_NONBLOCK);
     int tfd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
-    struct itimerspec its = { { 0, 250000000 }, { 0, 250000000 } };
+    struct itimerspec its = { { 0, 100000000 }, { 0, 100000000 } };
     timerfd_settime(tfd, 0, &its, NULL);
 
     mm_init();
@@ -273,7 +280,7 @@ int main(int argc, char **argv)
                 ssize_t r = read(tfd, &exp, sizeof exp);
                 (void)r;
                 mm_tick();
-                ui_render(0);
+                ui_tick();
                 double t = now_s();
                 if (wd_interval > 0 && t - wd_last >= wd_interval) { sd_notify_msg("WATCHDOG=1"); wd_last = t; }
                 if (!g_bootcount_reset_done && t - started > 60) {

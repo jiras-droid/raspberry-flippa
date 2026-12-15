@@ -33,6 +33,62 @@ static void print_module(sbuf_t *o, module_t *m, int detail)
     }
 }
 
+static void js(sbuf_t *o, const char *s)   /* JSON string */
+{
+    sb_printf(o, "\"");
+    for (; s && *s; s++) {
+        unsigned char ch = (unsigned char)*s;
+        if (ch == '"' || ch == '\\') sb_printf(o, "\\%c", ch);
+        else if (ch < 0x20) sb_printf(o, "\\u%04x", ch);
+        else sb_printf(o, "%c", ch);
+    }
+    sb_printf(o, "\"");
+}
+
+/* Whole device state for the phone app: GET /api/state.json */
+static void cmd_json(sbuf_t *o)
+{
+    sysinfo_t s;
+    sysinfo_read(&s);
+    sb_printf(o, "{\"version\":");
+    js(o, FLIPPA_VERSION);
+    sb_printf(o, ",\"abi\":\"%d.%d\",\"safe_mode\":%s,\"active\":%d,\"max_active\":%d,",
+              FZ_ABI_MAJOR, FZ_ABI_MINOR, g_cfg.safe_mode ? "true" : "false",
+              mm_active_count(), g_cfg.max_active);
+    sb_printf(o, "\"sys\":{\"host\":");
+    js(o, s.hostname);
+    sb_printf(o, ",\"temp_c\":%.1f,\"uptime_s\":%ld,\"mem_total_mb\":%ld,\"mem_avail_mb\":%ld,"
+                 "\"load1\":%.2f,\"ips\":", s.temp_c, s.uptime_s, s.mem_total_mb, s.mem_avail_mb, s.load1);
+    js(o, s.ips);
+    sb_printf(o, ",\"battery_pct\":null},\"modules\":[");
+    for (int i = 0; i < mm_count(); i++) {
+        module_t *m = mm_at(i);
+        sb_printf(o, "%s{\"name\":", i ? "," : "");
+        js(o, m->name);
+        sb_printf(o, ",\"version\":"); js(o, m->version);
+        sb_printf(o, ",\"category\":"); js(o, m->category);
+        sb_printf(o, ",\"description\":"); js(o, m->description);
+        sb_printf(o, ",\"state\":"); js(o, mm_state_name(m->state));
+        sb_printf(o, ",\"progress\":%d,\"status\":", m->progress);
+        js(o, m->status_text);
+        sb_printf(o, ",\"legal\":"); js(o, m->legal);
+        sb_printf(o, ",\"radio\":"); js(o, m->radio);
+        sb_printf(o, ",\"hardware\":"); js(o, m->hw);
+        sb_printf(o, ",\"caps\":"); js(o, m->caps);
+        sb_printf(o, ",\"enabled\":%s,\"valid\":%s,\"reason\":", m->enabled ? "true" : "false",
+                  m->valid ? "true" : "false");
+        js(o, m->invalid_reason);
+        sb_printf(o, ",\"crashes\":%d,\"log\":[", m->crashes);
+        for (int k = 0; k < m->log_n; k++) {
+            int idx = (m->log_head - m->log_n + k + MM_LOG_LINES) % MM_LOG_LINES;
+            if (k) sb_printf(o, ",");
+            js(o, m->log[idx]);
+        }
+        sb_printf(o, "]}");
+    }
+    sb_printf(o, "]}\n");
+}
+
 int cmd_exec(const char *line, sbuf_t *o)
 {
     char buf[256], *argv[4] = { 0 };
@@ -44,11 +100,13 @@ int cmd_exec(const char *line, sbuf_t *o)
     if (!argc || !strcmp(argv[0], "help")) {
         sb_printf(o, "commands: list | status [name] | start <name> | stop [name] | rescan |\n"
                      "          enable <name> | disable <name> | logs <name> | key <up|down|left|right|ok|back> |\n"
-                     "          version\n");
+                     "          version | json\n");
         return 0;
     }
     const char *c = argv[0], *a = argv[1];
-    if (!strcmp(c, "version")) {
+    if (!strcmp(c, "state.json") || !strcmp(c, "json")) {
+        cmd_json(o);
+    } else if (!strcmp(c, "version")) {
         sb_printf(o, "flippa %s abi %d.%d%s\n", FLIPPA_VERSION, FZ_ABI_MAJOR, FZ_ABI_MINOR,
                   g_cfg.safe_mode ? " SAFE-MODE" : "");
     } else if (!strcmp(c, "list")) {

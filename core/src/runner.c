@@ -95,6 +95,18 @@ static void *run_thread(void *arg)
     return NULL;
 }
 
+/* e_machine of an ELF file, or -1 */
+static int elf_machine(const char *path)
+{
+    unsigned char h[20];
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    size_t n = fread(h, 1, sizeof h, f);
+    fclose(f);
+    if (n < sizeof h || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return -1;
+    return h[18] | (h[19] << 8);   /* little-endian */
+}
+
 static void mkdir_p(const char *path)
 {
     char tmp[384];
@@ -127,7 +139,16 @@ int main(int argc, char **argv)
     pthread_sigmask(SIG_BLOCK, &set, NULL);
 
     void *so = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
-    if (!so) { emit("LOG 3 dlopen failed: %s", dlerror()); emit("EXIT %d", -ENOENT); return FZ_RUNNER_LOAD; }
+    if (!so) {
+        int mod = elf_machine(argv[1]), self = elf_machine("/proc/self/exe");
+        if (mod >= 0 && self >= 0 && mod != self)
+            emit("LOG 3 module.so was built for another CPU (ELF machine %d, this device %d). "
+                 "Use ./build.sh for the Pi, ./build.sh --native for PC testing", mod, self);
+        else
+            emit("LOG 3 dlopen failed: %s", dlerror());
+        emit("EXIT %d", -ENOEXEC);
+        return FZ_RUNNER_LOAD;
+    }
     fz_module_get_fn get = (fz_module_get_fn)dlsym(so, FZ_MODULE_SYMBOL);
     if (!get || !(g_desc = get())) {
         emit("LOG 3 missing symbol %s", FZ_MODULE_SYMBOL);

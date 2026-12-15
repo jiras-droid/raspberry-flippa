@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#070a07"/>
+  <g fill="none" stroke="#39ff7a" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M120 330 C120 250 200 250 230 300 S340 360 360 290 S300 180 250 190"/>
+  </g>
+  <circle cx="250" cy="190" r="30" fill="#ffc23d"/>
+  <circle cx="380" cy="150" r="18" fill="#ff4d5e"/>
+  <text x="256" y="440" font-family="monospace" font-size="62" font-weight="700" fill="#39ff7a" text-anchor="middle">FLIPPA</text>
+</svg>

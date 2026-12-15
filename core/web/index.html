@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#070a07">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>flippa</title>
+<style>
+:root{
+  --bg:#070a07; --panel:#0d130e; --line:#1d2a1f; --fg:#c9f5d2; --dim:#5d7a63;
+  --g:#39ff7a; --g2:#1fae52; --amber:#ffc23d; --red:#ff4d5e; --cyan:#4de8ff; --mag:#ff6bd8;
+  --r:14px; --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:15px}
+body{overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+pre{margin:0;font-family:var(--mono)}
+.hidden{display:none!important}
+
+/* ---------- boot ---------- */
+#boot{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:18px;transition:opacity .4s}
+#boot pre{font-size:clamp(9px,3.1vw,15px);line-height:1.15;color:var(--g);text-shadow:0 0 8px rgba(57,255,122,.55)}
+#boot .msg{color:var(--dim);font-size:13px;letter-spacing:.08em}
+#boot .skip{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));color:var(--dim);font-size:12px}
+
+/* ---------- layout ---------- */
+header{position:sticky;top:0;z-index:10;background:linear-gradient(var(--bg) 75%,transparent);
+  padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
+.logo{font-weight:800;color:var(--g);letter-spacing:.12em;text-shadow:0 0 10px rgba(57,255,122,.5)}
+.logo small{color:var(--dim);font-weight:400;letter-spacing:0;margin-left:6px}
+.pill{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--dim);font-size:12px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red)}
+.dot.on{background:var(--g);box-shadow:0 0 8px var(--g)}
+main{padding:0 14px calc(96px + env(safe-area-inset-bottom))}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:rgba(10,15,11,.96);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);backdrop-filter:blur(8px)}
+nav button{flex:1;padding:12px 0 14px;color:var(--dim);font-size:12px;letter-spacing:.1em}
+nav button b{display:block;font-size:20px;line-height:1.3;font-weight:400}
+nav button.on{color:var(--g);text-shadow:0 0 8px rgba(57,255,122,.6)}
+
+/* ---------- modules ---------- */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}
+.chip{flex:none;padding:7px 12px;border:1px solid var(--line);border-radius:99px;color:var(--dim);font-size:13px}
+.chip.on{border-color:var(--g2);color:var(--g);background:rgba(57,255,122,.07)}
+.cat{color:var(--cyan);font-size:12px;letter-spacing:.12em;margin:14px 2px 8px;opacity:.85}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:10px;
+  display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;transition:border-color .2s}
+.card.run{border-color:var(--g2);box-shadow:0 0 0 1px rgba(57,255,122,.15),0 0 22px rgba(57,255,122,.08)}
+.card .ic{font-size:20px;width:22px;text-align:center}
+.card .nm{font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .ds{grid-column:2/4;color:var(--dim);font-size:13px;line-height:1.35}
+.card .meta{grid-column:2/4;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.tag{font-size:11px;padding:2px 7px;border-radius:6px;border:1px solid var(--line);color:var(--dim)}
+.tag.safe{color:var(--g);border-color:rgba(57,255,122,.35)}
+.tag.warn{color:var(--amber);border-color:rgba(255,194,61,.4)}
+.tag.bad{color:var(--red);border-color:rgba(255,77,94,.4)}
+.asciibar{grid-column:2/4;color:var(--g);font-size:13px;white-space:pre;overflow:hidden}
+.go{min-width:76px;padding:10px 12px;border-radius:10px;font-weight:800;letter-spacing:.08em;font-size:13px;
+  background:var(--g);color:#031207;box-shadow:0 0 14px rgba(57,255,122,.35)}
+.go.stop{background:var(--red);color:#1a0306;box-shadow:0 0 14px rgba(255,77,94,.35)}
+.go:disabled{background:#1b241d;color:var(--dim);box-shadow:none}
+.go:active{transform:scale(.96)}
+.st-RUNNING,.st-STARTING,.st-STOPPING,.st-EXITED_OK{color:var(--g)}
+.st-FAILED,.st-CRASHED{color:var(--red)} .st-TIMEOUT{color:var(--amber)} .st-IDLE,.st-DISABLED{color:var(--dim)}
+.empty{color:var(--dim);text-align:center;padding:40px 10px;line-height:1.6;white-space:pre-line}
+
+/* ---------- sheet ---------- */
+#sheet{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55);display:flex;align-items:flex-end}
+#sheet .in{width:100%;max-height:88vh;overflow:auto;background:#0a100b;border-top:1px solid var(--g2);
+  border-radius:20px 20px 0 0;padding:10px 18px calc(22px + env(safe-area-inset-bottom));animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40%);opacity:.3}}
+.grab{width:44px;height:5px;border-radius:9px;background:var(--line);margin:4px auto 14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;margin:12px 0}
+.kv span:nth-child(odd){color:var(--dim)}
+.log{background:#050805;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px;
+  line-height:1.5;white-space:pre-wrap;word-break:break-word;min-height:60px;color:#9fd8ab}
+.row{display:flex;gap:10px;margin-top:14px}
+.row .go{flex:1;padding:14px}
+.ghost{flex:1;padding:14px;border:1px solid var(--line);border-radius:10px;color:var(--fg)}
+
+/* ---------- device ---------- */
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.box h3{margin:0 0 10px;font-size:12px;letter-spacing:.14em;color:var(--cyan);font-weight:600}
+.big{font-size:26px;color:var(--g);font-weight:800}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dpad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,64px);gap:8px;justify-content:center;margin:6px 0}
+.dpad button{border:1px solid var(--line);border-radius:14px;background:#0a110b;font-size:22px;color:var(--g)}
+.dpad button:active{background:rgba(57,255,122,.15)}
+input{font:inherit;background:#050805;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:12px;width:100%}
+
+/* ---------- snake ---------- */
+#game{display:flex;flex-direction:column;align-items:center;gap:10px}
+#board{font-size:min(4.4vw,19px);line-height:1;letter-spacing:.15em;padding:8px 6px;border:1px solid var(--g2);
+  border-radius:12px;background:#040704;box-shadow:inset 0 0 30px rgba(57,255,122,.06),0 0 20px rgba(57,255,122,.08);touch-action:none}
+#board .h{color:var(--amber);text-shadow:0 0 6px var(--amber)} #board .b{color:var(--g)} #board .f{color:var(--red);text-shadow:0 0 6px var(--red)} #board .e{color:#1a291d}
+.score{display:flex;gap:18px;color:var(--dim);font-size:13px}.score b{color:var(--g);font-size:18px}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;
+  background:#101a12;border:1px solid var(--g2);color:var(--fg);padding:10px 16px;border-radius:10px;font-size:13px;
+  max-width:90vw;transition:opacity .3s;opacity:0;pointer-events:none}
+#toast.show{opacity:1}
+#toast.err{border-color:var(--red)}
+</style>
+</head>
+<body>
+
+<div id="boot"><pre id="bootArt"></pre><div class="msg" id="bootMsg">booting</div><div class="skip">tap to skip</div></div>
+
+<header>
+  <div class="logo">FLIPPA<small id="ver"></small></div>
+  <div class="pill"><span id="temp"></span><span id="act"></span><span class="dot" id="conn"></span></div>
+</header>
+
+<main>
+  <section id="tab-mod">
+    <div class="chips" id="chips"></div>
+    <div id="mods"></div>
+  </section>
+
+  <section id="tab-dev" class="hidden">
+    <div class="box"><h3>DEVICE</h3>
+      <div class="grid2">
+        <div><div class="big" id="dUp">-</div><div style="color:var(--dim);font-size:12px">uptime</div></div>
+        <div><div class="big" id="dTemp">-</div><div style="color:var(--dim);font-size:12px">cpu temp</div></div>
+      </div>
+      <div class="kv" id="dKv"></div>
+      <pre class="asciibar" id="dRam" style="color:var(--cyan)"></pre>
+    </div>
+    <div class="box"><h3>ACTIONS</h3>
+      <div class="row" style="margin-top:0">
+        <button class="ghost" onclick="act('rescan','rescanned')">&#x21bb; rescan</button>
+        <button class="ghost" onclick="act('stop','stopping all')">&#x25a0; stop all</button>
+      </div>
+    </div>
+    <div class="box"><h3>REMOTE BUTTONS (device screen)</h3>
+      <div class="dpad">
+        <span></span><button onclick="key('up')">&#x25b2;</button><span></span>
+        <button onclick="key('left')">&#x25c0;</button><button onclick="key('ok')" style="font-size:14px">OK</button><button onclick="key('right')">&#x25b6;</button>
+        <span></span><button onclick="key('down')">&#x25bc;</button><button onclick="key('back')" style="font-size:12px">BACK</button>
+      </div>
+    </div>
+    <div class="box"><h3>ACCESS TOKEN</h3>
+      <input id="tok" type="password" placeholder="http.token from flippa.conf" autocomplete="off">
+      <div class="row"><button class="go" onclick="saveTok()">SAVE</button></div>
+    </div>
+  </section>
+
+  <section id="tab-snake" class="hidden">
+    <div id="game">
+      <div class="score"><span>SCORE <b id="sc">0</b></span><span>BEST <b id="hs">0</b></span><span>LEN <b id="ln">3</b></span></div>
+      <pre id="board"></pre>
+      <div class="dpad" id="sPad">
+        <span></span><button data-d="up">&#x25b2;</button><span></span>
+        <button data-d="left">&#x25c0;</button><button data-d="ok" style="font-size:13px" id="sBtn">START</button><button data-d="right">&#x25b6;</button>
+        <span></span><button data-d="down">&#x25bc;</button><span></span>
+      </div>
+      <div style="color:var(--dim);font-size:12px">swipe on the board or use the pad</div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-tab="mod"><b>&#x2630;</b>MODULES</button>
+  <button data-tab="snake"><b>&#x2307;</b>SNAKE</button>
+  <button data-tab="dev"><b>&#x2318;</b>DEVICE</button>
+</nav>
+
+<div id="sheet" class="hidden"><div class="in" id="sheetIn"></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+let TOKEN = localStorage.getItem("flippa.token") || "";
+{ /* http://10.42.0.1/?token=XYZ saves the token once, then hides it from the URL */
+  const qt = new URLSearchParams(location.search).get("token");
+  if (qt) { TOKEN = qt; localStorage.setItem("flippa.token", qt); history.replaceState(null, "", location.pathname + location.hash); }
+}
+let S = null, CAT = "all", OPEN = null, online = false;
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+
+/* ------------------------------------------------ api */
+async function api(path, method) {
+  const r = await fetch("/api/" + path, { method: method || "GET", headers: { "X-Flippa-Token": TOKEN }, cache: "no-store" });
+  if (r.status === 401) { showTab("dev"); toast("wrong or missing access token", true); throw new Error("401"); }
+  const t = await r.text();
+  if (!r.ok) throw new Error(t.replace(/^ERR\s*/, "").trim() || r.status);
+  return t;
+}
+async function act(cmd, okMsg) {
+  try { const t = await api(cmd, "POST"); toast(okMsg || t.trim()); buzz(15); poll(); }
+  catch (e) { if (e.message !== "401") toast(e.message, true); buzz([30, 40, 30]); }
+}
+const key = k => act("key/" + k, "key " + k);
+function saveTok() { TOKEN = $("tok").value.trim(); localStorage.setItem("flippa.token", TOKEN); toast("token saved"); poll(); }
+
+let toastT;
+function toast(msg, err) {
+  const t = $("toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = "", 2600);
+}
+
+/* ------------------------------------------------ helpers */
+const bar = (pct, w) => { w = w || 20; const f = Math.max(0, Math.min(w, Math.round((pct < 0 ? 0 : pct) * w / 100)));
+  return "[" + "#".repeat(f) + "-".repeat(w - f) + "]" + (pct >= 0 ? " " + String(pct).padStart(3) + "%" : ""); };
+const spin = "|/-\\";
+const ICON = { RUNNING: null, STARTING: null, STOPPING: null, EXITED_OK: "+", FAILED: "!", CRASHED: "x", TIMEOUT: "!", DISABLED: "#", IDLE: "-" };
+const active = m => ["RUNNING", "STARTING", "STOPPING"].includes(m.state);
+const legalCls = l => l === "SAFE" ? "safe" : (l === "TODO" || l === "UNLABELED" ? "bad" : "warn");
+const fmtUp = s => { const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; return (d ? d + "d " : "") + h + "h" + String(m).padStart(2, "0"); };
+let tick = 0;
+
+/* ------------------------------------------------ render modules */
+function renderMods() {
+  if (!S) return;
+  const cats = [...new Set(S.modules.map(m => m.category))];
+  $("chips").innerHTML = ["all", ...cats].map(c => `<button class="chip ${c === CAT ? "on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
+  const list = S.modules.filter(m => CAT === "all" || m.category === CAT);
+  if (!list.length) {
+    $("mods").innerHTML = `<div class="empty">no modules installed yet\n\nbuild one in libfz/ and run\n./deploy.sh &lt;name&gt;</div>`;
+    return;
+  }
+  let html = "", last = null;
+  for (const m of list) {
+    if (m.category !== last) { html += `<div class="cat">// ${esc(m.category).toUpperCase()}</div>`; last = m.category; }
+    const run = active(m);
+    const ic = ICON[m.state] ?? spin[tick % 4];
+    const btn = !m.valid ? `<button class="go" disabled>BAD</button>`
+      : !m.enabled ? `<button class="go" data-a="enable/${esc(m.name)}">ENABLE</button>`
+      : run ? `<button class="go stop" data-a="stop/${esc(m.name)}">STOP</button>`
+      : `<button class="go" data-a="start/${esc(m.name)}">START</button>`;
+    html += `<div class="card ${run ? "run" : ""}" data-m="${esc(m.name)}">
+      <div class="ic st-${m.state}">${run ? spin[tick % 4] : esc(ic)}</div>
+      <div class="nm">${esc(m.name)}</div>${btn}
+      <div class="ds"><span class="st-${m.state}">${esc(m.state)}</span>${m.status ? " &middot; " + esc(m.status) : ""}${m.description ? "<br>" + esc(m.description) : ""}</div>
+      ${run || m.state === "EXITED_OK" ? `<div class="asciibar">${bar(m.progress, 18)}</div>` : ""}
+      <div class="meta"><span class="tag ${legalCls(m.legal)}">${esc(m.legal)}</span><span class="tag">radio:${esc(m.radio)}</span><span class="tag">v${esc(m.version)}</span>${m.crashes ? `<span class="tag bad">crashes:${m.crashes}</span>` : ""}</div>
+    </div>`;
+  }
+  $("mods").innerHTML = html;
+}
+
+function renderSheet() {
+  if (!OPEN || !S) return;
+  const m = S.modules.find(x => x.name === OPEN);
+  if (!m) { closeSheet(); return; }
+  const run = active(m);
+  $("sheetIn").innerHTML = `<div class="grab"></div>
+    <div style="display:flex;align-items:baseline;gap:10px"><div class="logo" style="font-size:20px">${esc(m.name)}</div><span style="color:var(--dim)">v${esc(m.version)}</span></div>
+    <div style="color:var(--dim);margin-top:6px">${esc(m.description)}</div>
+    <pre class="asciibar" style="margin-top:12px;font-size:14px">${bar(m.progress, 24)}</pre>
+    <div class="kv">
+      <span>state</span><span class="st-${m.state}">${esc(m.state)}</span>
+      <span>status</span><span>${esc(m.status || "-")}</span>
+      <span>legal</span><span><span class="tag ${legalCls(m.legal)}">${esc(m.legal)}</span></span>
+      <span>radio</span><span>${esc(m.radio)}</span>
+      <span>hardware</span><span>${esc(m.hardware || "none")}</span>
+      <span>caps</span><span>${esc(m.caps || "none")}</span>
+      <span>enabled</span><span>${m.enabled ? "yes" : "no"}</span>
+      ${m.valid ? "" : `<span>problem</span><span style="color:var(--red)">${esc(m.reason)}</span>`}
+    </div>
+    <div class="log">${m.log.length ? m.log.map(esc).join("\n") : "no log yet"}</div>
+    <div class="row">
+      ${run ? `<button class="go stop" data-a="stop/${esc(m.name)}">STOP</button>` : `<button class="go" data-a="start/${esc(m.name)}" ${m.valid && m.enabled ? "" : "disabled"}>START</button>`}
+      <button class="ghost" data-a="${m.enabled ? "disable" : "enable"}/${esc(m.name)}">${m.enabled ? "disable" : "enable"}</button>
+    </div>`;
+}
+function closeSheet() { OPEN = null; $("sheet").classList.add("hidden"); }
+
+function renderDev() {
+  if (!S) return;
+  const s = S.sys;
+  $("dUp").textContent = fmtUp(s.uptime_s);
+  $("dTemp").textContent = s.temp_c >= 0 ? s.temp_c.toFixed(0) + "°C" : "n/a";
+  $("dKv").innerHTML = `<span>host</span><span>${esc(s.host)}</span><span>network</span><span>${esc(s.ips || "none").replace(/, /g, "<br>")}</span>
+    <span>firmware</span><span>v${esc(S.version)} (abi ${esc(S.abi)})</span><span>load</span><span>${s.load1.toFixed(2)}</span>
+    <span>battery</span><span>${s.battery_pct == null ? "no gauge yet" : s.battery_pct + "%"}</span>
+    <span>mode</span><span>${S.safe_mode ? '<span style="color:var(--amber)">SAFE MODE</span>' : "normal"}</span>`;
+  const used = s.mem_total_mb - s.mem_avail_mb;
+  $("dRam").textContent = "RAM " + bar(Math.round(used * 100 / Math.max(1, s.mem_total_mb)), 16) + " " + used + "/" + s.mem_total_mb + "MB";
+}
+
+function renderTop() {
+  $("conn").classList.toggle("on", online);
+  if (!S) return;
+  $("ver").textContent = "v" + S.version;
+  $("temp").textContent = S.sys.temp_c >= 0 ? S.sys.temp_c.toFixed(0) + "°C" : "";
+  $("act").textContent = S.safe_mode ? "SAFE" : S.active + "/" + S.modules.length;
+}
+
+/* ------------------------------------------------ polling */
+let polling = false;
+async function poll() {
+  if (polling) return; polling = true;
+  try { S = JSON.parse(await api("state.json")); online = true; }
+  catch (e) { online = false; }
+  polling = false;
+  tick++;
+  renderTop(); renderMods(); renderSheet(); renderDev();
+}
+setInterval(() => { if (!document.hidden) poll(); }, 1000);
+
+/* ------------------------------------------------ events */
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-a]");
+  if (a) { e.stopPropagation(); const [verb, name] = a.dataset.a.split("/"); act(a.dataset.a, verb + " " + name); return; }
+  const c = e.target.closest(".chip");
+  if (c) { CAT = c.dataset.c; renderMods(); return; }
+  const card = e.target.closest(".card");
+  if (card) { OPEN = card.dataset.m; $("sheet").classList.remove("hidden"); renderSheet(); buzz(8); return; }
+  if (e.target.id === "sheet") closeSheet();
+});
+function showTab(t) {
+  for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === t);
+  for (const id of ["mod", "dev", "snake"]) $("tab-" + id).classList.toggle("hidden", id !== t);
+  if (t !== "snake") pauseGame();
+}
+for (const b of document.querySelectorAll("nav button")) b.onclick = () => showTab(b.dataset.tab);
+$("tok").value = TOKEN;
+
+/* ------------------------------------------------ boot animation */
+const LOGO = [
+  " ___ _    ___ ___ ___  _  ",
+  "| __| |  |_ _| _ \\ _ \\/_\\ ",
+  "| _|| |__ | ||  _/  _/ _ \\",
+  "|_| |____|___|_| |_|/_/ \\_\\"];
+function bootFrame(f, W) {
+  const H = 9, lane = 6, len = 8, head = Math.floor(f * (W + len + 4) / 26) - 2;
+  const g = Array.from({ length: H }, () => Array(W).fill(" "));
+  const lx = Math.floor((W - LOGO[3].length) / 2);
+  LOGO.forEach((r, y) => [...r].forEach((ch, x) => { if (lx + x < head) g[y + 1][lx + x] = ch; }));
+  const yy = x => lane + Math.round(Math.sin(x * 0.55));
+  if (head < W - 2) g[yy(W - 2)][W - 2] = "*";
+  for (let i = len; i >= 0; i--) { const x = head - i; if (x >= 0 && x < W) g[yy(x)][x] = i === 0 ? "@" : i === len ? "." : (x & 1 ? "o" : "O"); }
+  return g.map(r => r.join("")).join("\n");
+}
+(function boot() {
+  const W = 32, msgs = ["booting", "linking to device", "reading modules", "ready"];
+  let f = 0, done = false;
+  const end = () => { if (done) return; done = true; $("boot").style.opacity = 0; setTimeout(() => $("boot").classList.add("hidden"), 400); };
+  $("boot").onclick = end;
+  poll();
+  const t = setInterval(() => {
+    $("bootArt").textContent = bootFrame(f, W);
+    $("bootMsg").textContent = (online && f > 20 ? "connected" : msgs[Math.min(3, Math.floor(f / 9))]) + " " + spin[f % 4];
+    if (++f > 34) { clearInterval(t); end(); }
+  }, 80);
+})();
+
+/* ------------------------------------------------ snake */
+const GW = 17, GH = 19;
+let sn, dir, ndir, food, score, best = +localStorage.getItem("flippa.snake") || 0, timer = null, dead = true;
+$("hs").textContent = best;
+function newGame() {
+  sn = [{ x: 5, y: 9 }, { x: 4, y: 9 }, { x: 3, y: 9 }]; dir = ndir = { x: 1, y: 0 }; score = 0; dead = false;
+  placeFood(); drawBoard(); $("sBtn").textContent = "PAUSE"; schedule();
+}
+function placeFood() { do { food = { x: Math.random() * GW | 0, y: Math.random() * GH | 0 }; } while (sn.some(p => p.x === food.x && p.y === food.y)); }
+function schedule() { clearInterval(timer); timer = setInterval(step, Math.max(70, 170 - score * 6)); }
+function pauseGame() { if (timer) { clearInterval(timer); timer = null; if (!dead) $("sBtn").textContent = "GO"; } }
+function step() {
+  dir = ndir;
+  const h = { x: sn[0].x + dir.x, y: sn[0].y + dir.y };
+  const eat = h.x === food.x && h.y === food.y;
+  const body = eat ? sn : sn.slice(0, -1);
+  if (h.x < 0 || h.y < 0 || h.x >= GW || h.y >= GH || body.some(p => p.x === h.x && p.y === h.y)) {
+    dead = true; clearInterval(timer); timer = null; buzz([60, 40, 120]);
+    if (score > best) { best = score; localStorage.setItem("flippa.snake", best); $("hs").textContent = best; }
+    $("sBtn").textContent = "AGAIN"; drawBoard(true); return;
+  }
+  sn.unshift(h);
+  if (eat) { score++; buzz(20); placeFood(); schedule(); } else sn.pop();
+  drawBoard();
+}
+function drawBoard(over) {
+  const g = Array.from({ length: GH }, (_, y) => Array.from({ length: GW }, (_, x) => ((x + y) % 4 === 0 ? '<span class="e">.</span>' : " ")));
+  if (food) g[food.y][food.x] = '<span class="f">*</span>';
+  if (sn) sn.forEach((p, i) => g[p.y][p.x] = i ? '<span class="b">o</span>' : '<span class="h">@</span>');
+  let rows = g.map(r => r.join(""));
+  if (over) {
+    const mid = Math.floor(GH / 2), txt = " GAME OVER ", pad = Math.floor((GW - txt.length) / 2);
+    rows[mid] = " ".repeat(pad) + `<span class="f">${txt}</span>` + " ".repeat(GW - pad - txt.length);
+  }
+  $("board").innerHTML = rows.join("\n");
+  $("sc").textContent = score || 0; $("ln").textContent = sn ? sn.length : 3;
+}
+function turn(d) {
+  const m = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[d];
+  if (!m || dead) return;
+  if (m.x === -dir.x && m.y === -dir.y) return;
+  ndir = m; buzz(5);
+  if (!timer) { schedule(); $("sBtn").textContent = "PAUSE"; }
+}
+$("sPad").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const d = b.dataset.d;
+  if (d === "ok") { if (dead) newGame(); else if (timer) pauseGame(); else { schedule(); $("sBtn").textContent = "PAUSE"; } }
+  else turn(d);
+});
+let tx = 0, ty = 0;
+$("board").addEventListener("touchstart", e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+$("board").addEventListener("touchend", e => {
+  const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) { if (dead) newGame(); return; }
+  turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+});
+document.addEventListener("keydown", e => {
+  const k = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" }[e.key];
+  if (k && !$("tab-snake").classList.contains("hidden")) { e.preventDefault(); turn(k); }
+});
+sn = [{ x: 5, y: 9 }, { x: 4, y: 9 }, { x: 3, y: 9 }]; placeFood(); score = 0;
+drawBoard();
+if (["#snake", "#dev"].includes(location.hash)) showTab(location.hash.slice(1));
+</script>
+</body>
+</html>

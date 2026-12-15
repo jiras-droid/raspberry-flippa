@@ -80,7 +80,10 @@ Config format is a small TOML subset (`[section]`, `key = "str" | 123 | true | [
 
 - **Screen**: plain text on `/dev/tty1`. On HDMI it just works. On an SPI LCD the kernel's `fbtft` driver creates `/dev/fb1`, and `fbcon=map:1` in `cmdline.txt` puts tty1 on it, so the kernel draws the text and we need no graphics code. Set `ui.cols` / `ui.rows` to the grid (128×128 with the 8×16 font is 16×8).
 - **Buttons**: any evdev device with arrow/enter keys. HAT joysticks become evdev devices through the `gpio-key` overlay (examples in `config.txt`). USB keyboards work too.
-- **Keys**: ↑/↓ select · **OK** start/stop · → details (state, progress, status text, legal label, last log lines) · ←/Back return · **KEY1** rescan.
+- **Screens**: ASCII snake **boot animation** (reveals the logo, shows boot steps, any key skips) → **module picker** (grouped by category, coloured state icons, spinner while running, progress bars on wide screens) → **details** (state, progress bar, status text, legal label, last log lines). Built-in apps under `-[apps]`: **snake** (playable with the joystick, high score kept in `/data/config/snake.hi`) and **about / wifi** (IPs, web URL, temp, RAM).
+- **Keys**: ↑/↓ select · **OK** start/stop/open · → details · ←/Back return · **KEY1** rescan. In Snake: arrows steer, OK pauses, Back exits. Dev mode also takes WASD / hjkl, `r` and `q`.
+- `ui.color` and `ui.splash` switch colours and the animation off.
+- **Phone app**: see [section 9](09-phone-backpack.md).
 
 ### HTTP mirror (optional)
 
@@ -94,7 +97,8 @@ token = "something-secret"   # then open http://flippa.local:8080/?token=somethi
 
 | Method | Path | Same as |
 |---|---|---|
-| GET | `/` | small control page |
+| GET | `/` | phone web app (`http.web_dir`), or a minimal built-in page if not installed |
+| GET | `/api/state.json` | everything the app shows, as JSON |
 | GET | `/api/list`, `/api/status`, `/api/status/<name>`, `/api/logs/<name>`, `/api/version` | `flippactl list`… |
 | POST | `/api/start/<name>`, `/api/stop[/<name>]`, `/api/rescan`, `/api/enable/<name>`, `/api/disable/<name>`, `/api/key/<up\|down\|ok\|…>` | `flippactl start`… |
 

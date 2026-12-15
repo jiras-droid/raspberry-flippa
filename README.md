@@ -12,7 +12,8 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 │ / (read-only, overlayroot)                       │
 │   systemd ─► flippa (core, C)                    │
 │               ├ Module Manager ─ scans /data/modules
-│               ├ UI on tty1 (LCD/HDMI) + evdev keys
+│               ├ UI on tty1 (LCD/HDMI): snake boot anim, menu, Snake game
+│               ├ phone web app on :80 over the Pi's own hotspot
 │               ├ ctl socket (flippactl) + HTTP    │
 │               └ watchdog ─► flippa-runner ─► module.so (isolated process)
 │                                  └ HAL (stubs: GPIO SPI I²C UART display input USB power)
@@ -33,6 +34,9 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 | 6 | [Empty reference stub](docs/06-stub-module.md) | `hello-stub` |
 | 7 | [New-module checklist](docs/07-new-module-checklist.md) | the 10-step workflow for every module |
 | 8 | [Build, deploy, update, rollback](docs/08-build-deploy-update.md) | step by step, Windows-first |
+| 9 | [Backpack mode: phone control](docs/09-phone-backpack.md) | Pi hotspot, phone web app, ASCII snake boot, Snake game |
+
+**Backpack mode**: no screen needed. The Pi starts a WPA2 hotspot, and your phone opens `http://10.42.0.1` to get the module picker, live status/logs and a Snake game ([section 9](docs/09-phone-backpack.md)).
 
 ## Quick start (Windows + WSL2)
 
@@ -41,11 +45,18 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 sudo apt install -y git make gcc gcc-aarch64-linux-gnu
 git clone https://github.com/jiras-droid/raspberry-flippa ~/raspberry-flippa && cd ~/raspberry-flippa
 make -C core test                      # build + integration tests on the PC
-nano image/flippa-image.conf           # set FIRST_USER_PASS (+ SSH key, Wi-Fi)
+nano image/flippa-image.conf           # set FIRST_USER_PASS and AP_PSK (+ SSH key, Wi-Fi)
 ./image/build-image.sh                 # needs Docker Desktop; or use the "image" GitHub Action
 ```
 
-Flash `image/out/raspberry-flippa-*.img` with Raspberry Pi Imager ("Use custom"), boot, then `ssh flippa@flippa.local` → `flippactl start hello-stub`.
+Flash `image/out/raspberry-flippa-*.img` with Raspberry Pi Imager ("Use custom"), boot, then either join the `flippa` Wi-Fi with your phone and open the link the build printed, or `ssh flippa@flippa.local` → `flippactl start hello-stub`.
+
+Try it on your PC first, no Pi needed:
+```bash
+make -C core && (cd libfz && ./build.sh --native)
+mkdir -p ~/fz/modules && cp -r libfz/out/hello-stub ~/fz/modules/
+core/build/flippa --dev ~/fz          # terminal UI; phone/web app at http://localhost:8080
+```
 
 ## Repo layout
 
@@ -64,6 +75,8 @@ docs/            the guide
 | Piece | State |
 |---|---|
 | Core daemon, runner, watchdog, module manager, UI, HTTP, flippactl | working; tested on x86 by CI and cross-compiled for aarch64 |
+| Phone web app, snake boot animation, Snake game | working in `--dev` mode and a phone-sized browser |
+| Pi hotspot (NetworkManager AP + fallback) | scripted; needs a first test on real hardware |
 | HAL | interfaces only, every call returns `-ENOSYS` |
 | hello-stub | working |
 | OS image build | scripted; first real build + boot on hardware still to be confirmed |

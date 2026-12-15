@@ -21,6 +21,7 @@
 #include "server.h"
 
 static int g_ctl = -1, g_http = -1;
+static void http_reply(int c, int code, const char *type, const char *body, size_t len);
 
 static void set_timeout(int fd)
 {
@@ -117,6 +118,36 @@ static const char INDEX_HTML[] =
     "b.append(n+' ');add('start','start/'+n);add('stop','stop/'+n);br()})}"
     "load();setInterval(load,2000)</script></body></html>";
 
+/* Serve a file from http.web_dir (phone app). Only plain names, no "..". */
+static int serve_file(int c, const char *name)
+{
+    static const struct { const char *ext, *type; } types[] = {
+        {".html", "text/html; charset=utf-8"}, {".js", "text/javascript"},
+        {".css", "text/css"}, {".svg", "image/svg+xml"}, {".png", "image/png"},
+        {".webmanifest", "application/manifest+json"}, {".json", "application/json"},
+    };
+    if (strstr(name, "..") || strchr(name, '/') || !*name) return 0;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", g_cfg.http_web_dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n < 0 || n > 4 * 1024 * 1024) { fclose(f); return 0; }
+    char *buf = malloc((size_t)n + 1);
+    if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); return 0; }
+    fclose(f);
+    const char *type = "application/octet-stream";
+    for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
+        size_t el = strlen(types[i].ext), nl = strlen(name);
+        if (nl > el && !strcmp(name + nl - el, types[i].ext)) type = types[i].type;
+    }
+    http_reply(c, 200, type, buf, (size_t)n);
+    free(buf);
+    return 1;
+}
+
 static void http_reply(int c, int code, const char *type, const char *body, size_t len)
 {
     char hdr[256];
@@ -125,6 +156,7 @@ static void http_reply(int c, int code, const char *type, const char *body, size
                      "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
                      code, code == 200 ? "OK" : code == 401 ? "Unauthorized" :
                      code == 404 ? "Not Found" : "Bad Request", type, len);
+    (void)0;
     write_all(c, hdr, (size_t)n);
     write_all(c, body, len);
 }
@@ -144,30 +176,39 @@ static void serve_http(int c)
     char method[8], path[256];
     if (sscanf(req, "%7s %255s", method, path) != 2) { http_reply(c, 400, "text/plain", "bad\n", 4); return; }
 
-    if (g_cfg.http_token[0] && strcmp(path, "/") != 0) {
+    if (g_cfg.http_token[0] && !strncmp(path, "/api/", 5) && strncmp(path, "/api/ping", 9) != 0) {
         const char *h = strcasestr(req, "\nX-Flippa-Token:");
         char tok[160] = "";
         if (h) sscanf(h + 16, " %159s", tok);
         if (strcmp(tok, g_cfg.http_token) != 0) { http_reply(c, 401, "text/plain", "token\n", 6); return; }
     }
-    if (!strcmp(path, "/") || !strncmp(path, "/?", 2)) {
-        http_reply(c, 200, "text/html", INDEX_HTML, sizeof INDEX_HTML - 1);
+    char *q = strchr(path, '?');
+    if (q) *q = 0;                               /* ignore query strings */
+    if (!strcmp(path, "/")) {
+        /* phone app if installed, else the minimal built-in page */
+        if (!serve_file(c, "index.html"))
+            http_reply(c, 200, "text/html", INDEX_HTML, sizeof INDEX_HTML - 1);
         return;
     }
-    if (strncmp(path, "/api/", 5) != 0) { http_reply(c, 404, "text/plain", "not found\n", 10); return; }
+    if (strncmp(path, "/api/", 5) != 0) {
+        if (!serve_file(c, path + 1)) http_reply(c, 404, "text/plain", "not found\n", 10);
+        return;
+    }
 
     /* /api/a/b -> "a b" */
     char cmd[256];
     snprintf(cmd, sizeof cmd, "%s", path + 5);
     for (char *p = cmd; *p; p++) if (*p == '/') *p = ' ';
     int is_get = !strcmp(method, "GET");
-    int read_only = !strncmp(cmd, "list", 4) || !strncmp(cmd, "status", 6) ||
+    if (!strcmp(cmd, "ping")) { http_reply(c, 200, "application/json", "{\"ok\":true}\n", 12); return; }
+    int read_only = !strncmp(cmd, "state.json", 10) || !strncmp(cmd, "list", 4) || !strncmp(cmd, "status", 6) ||
                     !strncmp(cmd, "logs", 4) || !strncmp(cmd, "version", 7) ||
                     !strncmp(cmd, "help", 4);
     if (is_get && !read_only) { http_reply(c, 400, "text/plain", "use POST\n", 9); return; }
     sbuf_t o = { 0 };
     int rc = cmd_exec(cmd, &o);
-    http_reply(c, rc == 0 ? 200 : 400, "text/plain; charset=utf-8", o.buf ? o.buf : "", o.len);
+    const char *type = !strncmp(cmd, "state.json", 10) ? "application/json" : "text/plain; charset=utf-8";
+    http_reply(c, rc == 0 ? 200 : 400, type, o.buf ? o.buf : "", o.len);
     sb_free(&o);
 }
 

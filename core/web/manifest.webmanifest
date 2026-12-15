@@ -1,0 +1,11 @@
+{
+  "name": "flippa",
+  "short_name": "flippa",
+  "description": "Control your flippa device from your phone",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070a07",
+  "theme_color": "#070a07",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

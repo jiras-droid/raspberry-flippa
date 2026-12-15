@@ -8,6 +8,7 @@ cp -a files/payload/. "${ROOTFS_DIR}/"
 install -m 755 files/flippa-firstboot   "${ROOTFS_DIR}/usr/sbin/flippa-firstboot"
 install -m 755 files/flippa-recovery    "${ROOTFS_DIR}/usr/sbin/flippa-recovery"
 install -m 644 files/flippa-firstboot.service "${ROOTFS_DIR}/etc/systemd/system/"
+install -D -m 644 files/dnsmasq-flippa.conf "${ROOTFS_DIR}/etc/NetworkManager/dnsmasq-shared.d/flippa.conf"
 install -m 644 files/modules-load.conf  "${ROOTFS_DIR}/etc/modules-load.d/flippa.conf"
 install -d "${ROOTFS_DIR}/etc/flippa"
 cat > "${ROOTFS_DIR}/etc/flippa/image.env" <<EOF

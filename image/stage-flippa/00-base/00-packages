@@ -1,6 +1,6 @@
 ssh sudo less nano
 avahi-daemon
-network-manager wpasupplicant firmware-brcm80211 raspberrypi-net-mods rfkill
+network-manager dnsmasq-base wpasupplicant firmware-brcm80211 raspberrypi-net-mods rfkill
 raspberrypi-sys-mods raspi-utils rpi-eeprom
 initramfs-tools overlayroot
 cloud-guest-utils e2fsprogs dosfstools

@@ -1,27 +1,33 @@
-/* ui.c - text menu UI.
+/* ui.c - on-device text UI.
  *
- * Output: ANSI text on a tty. On the device that is /dev/tty1, which shows
- * on HDMI, or on an SPI LCD when fbcon is mapped to its framebuffer
- * (fbcon=map:1 in cmdline.txt). Grid size comes from ui.cols / ui.rows.
+ * Output: a character canvas rendered with ANSI codes to a tty. On the device
+ * that is /dev/tty1 (HDMI, or an SPI LCD when fbcon=map:1 is set), so the
+ * kernel draws the glyphs and we need no graphics code. Grid = ui.cols x
+ * ui.rows (16x8 for a 128x128 LCD).
  *
- * Input: Linux evdev. HAT buttons become key events through the gpio-key
- * device-tree overlay, so the same code serves HAT joysticks and USB
- * keyboards. Optionally also arrow keys typed on the tty (dev mode / SSH).
+ * Input: Linux evdev (gpio-key overlay for HAT buttons, USB keyboards) and
+ * optionally the tty itself (dev mode / SSH). The phone app can also inject
+ * keys through the HTTP API.
  *
- * Keys: UP/DOWN select, OK start/stop, RIGHT details, LEFT/BACK back,
+ * Screens: SPLASH (ASCII snake boot animation) -> LIST (modules grouped by
+ * category + built-in apps) -> DETAIL / SNAKE (game) / ABOUT (system info).
+ *
+ * Keys: UP/DOWN select, OK start/stop/open, RIGHT details, LEFT/BACK back,
  *       AUX1 rescan.
  */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <math.h>
 #include <stdarg.h>
-#include <sys/ioctl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/ioctl.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "core.h"
@@ -30,16 +36,92 @@
 #include "ui.h"
 
 #define MAX_EVDEV 8
+#define CW 80          /* canvas limits */
+#define CH 40
 
+/* ---- colours -------------------------------------------------------------- */
+enum { C_DEF, C_HI, C_GRN, C_BGRN, C_YEL, C_RED, C_CYN, C_DIM, C_INV, C_BAR, C_MAG, C__N };
+static const char *g_ansi[C__N] = {
+    "\033[0m", "\033[0;1m", "\033[0;32m", "\033[0;1;32m", "\033[0;1;33m", "\033[0;1;31m",
+    "\033[0;36m", "\033[0;37m", "\033[0;30;42m", "\033[0;30;47m", "\033[0;1;35m",
+};
+
+static char g_cell[CH][CW];
+static unsigned char g_col[CH][CW];
+static int g_w, g_h;
+
+static void cv_clear(void)
+{
+    memset(g_cell, ' ', sizeof g_cell);
+    memset(g_col, C_DEF, sizeof g_col);
+}
+
+static void put(int x, int y, int col, const char *s)
+{
+    if (y < 0 || y >= g_h) return;
+    for (; *s && x < g_w; s++, x++)
+        if (x >= 0) { g_cell[y][x] = *s; g_col[y][x] = (unsigned char)col; }
+}
+
+static void putf(int x, int y, int col, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static void putf(int x, int y, int col, const char *fmt, ...)
+{
+    char b[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    put(x, y, col, b);
+}
+
+static void fill_row(int y, int col)
+{
+    if (y < 0 || y >= g_h) return;
+    memset(g_cell[y], ' ', (size_t)g_w);
+    memset(g_col[y], col, (size_t)g_w);
+}
+
+static void center(int y, int col, const char *s)
+{
+    int x = (g_w - (int)strlen(s)) / 2;
+    put(x < 0 ? 0 : x, y, col, s);
+}
+
+/* [####----] style bar */
+static void bar(int x, int y, int w, int pct, int col)
+{
+    if (w < 3) return;
+    int inner = w - 2, fill = pct < 0 ? 0 : (pct > 100 ? inner : pct * inner / 100);
+    put(x, y, C_DIM, "[");
+    for (int i = 0; i < inner; i++) put(x + 1 + i, y, i < fill ? col : C_DIM, i < fill ? "#" : "-");
+    put(x + w - 1, y, C_DIM, "]");
+}
+
+/* ---- io state --------------------------------------------------------------- */
 static int g_out = -1, g_in = -1;
 static int g_ev[MAX_EVDEV], g_nev;
 static struct termios g_saved;
 static int g_raw;
-static int g_sel;
-static int g_view;           /* 0 = list, 1 = detail */
-static char g_flash[64];     /* one-line message shown in footer */
-static double g_flash_until, g_last_render;
 
+/* ---- screens ------------------------------------------------------------- */
+enum { S_SPLASH, S_LIST, S_DETAIL, S_SNAKE, S_ABOUT };
+static int g_screen = S_SPLASH;
+static int g_frame;                   /* ticks since start of current screen */
+static unsigned g_tick;
+static char g_flash[64];
+static double g_flash_until;
+static int g_dirty = 1;
+
+/* menu rows: headers, modules, apps */
+enum { R_HDR, R_MOD, R_APP };
+enum { APP_SNAKE, APP_ABOUT };
+typedef struct { int type, idx; char label[40]; } row_t;
+static row_t g_rows[160];
+static int g_nrows, g_sel = -1, g_scroll;
+static char g_sel_name[64];           /* keep selection stable across rescans */
+static int g_detail_mod = -1;
+
+/* ---- helpers ------------------------------------------------------------- */
 fz_key_t ui_key_from_name(const char *s)
 {
     static const struct { const char *n; fz_key_t k; } map[] = {
@@ -53,6 +135,492 @@ fz_key_t ui_key_from_name(const char *s)
     return FZ_KEY_NONE;
 }
 
+static void flash(const char *msg)
+{
+    snprintf(g_flash, sizeof g_flash, "%s", msg);
+    g_flash_until = now_s() + 3;
+    g_dirty = 1;
+}
+
+static void go(int screen) { g_screen = screen; g_frame = 0; g_dirty = 1; }
+
+static const char *state_icon(const module_t *m, int *col)
+{
+    static const char spin[] = "|/-\\";
+    static char s[2];
+    if (!m->valid) { *col = C_RED; return "?"; }
+    switch (m->state) {
+    case FZ_STATE_RUNNING: case FZ_STATE_STARTING: case FZ_STATE_STOPPING:
+        *col = C_BGRN; s[0] = spin[(g_tick / 2) % 4]; s[1] = 0; return s;
+    case FZ_STATE_EXITED_OK: *col = C_GRN; return "+";
+    case FZ_STATE_FAILED:    *col = C_RED; return "!";
+    case FZ_STATE_CRASHED:   *col = C_RED; return "x";
+    case FZ_STATE_TIMEOUT:   *col = C_YEL; return "!";
+    case FZ_STATE_DISABLED:  *col = C_DIM; return "#";
+    default:                 *col = C_DIM; return "-";
+    }
+}
+
+static int state_col(fz_state_t s)
+{
+    switch (s) {
+    case FZ_STATE_RUNNING: case FZ_STATE_STARTING: case FZ_STATE_STOPPING:
+    case FZ_STATE_EXITED_OK: return C_BGRN;
+    case FZ_STATE_FAILED: case FZ_STATE_CRASHED: return C_RED;
+    case FZ_STATE_TIMEOUT: return C_YEL;
+    default: return C_DIM;
+    }
+}
+
+static void build_rows(void)
+{
+    g_nrows = 0;
+    int n = mm_count();
+    /* group by category, categories in first-seen order (modules are sorted) */
+    char cats[32][40];
+    int ncats = 0;
+    for (int i = 0; i < n && ncats < 32; i++) {
+        int seen = 0;
+        for (int c = 0; c < ncats; c++) seen |= !strcmp(cats[c], mm_at(i)->category);
+        if (!seen) snprintf(cats[ncats++], 40, "%s", mm_at(i)->category);
+    }
+    for (int c = 0; c < ncats; c++) {
+        int first = 1;
+        for (int i = 0; i < n && g_nrows < 150; i++) {
+            module_t *m = mm_at(i);
+            if (strcmp(m->category, cats[c]) != 0) continue;
+            if (first) {
+                row_t *r = &g_rows[g_nrows++];
+                r->type = R_HDR; r->idx = -1;
+                snprintf(r->label, sizeof r->label, "%s", cats[c]);
+                first = 0;
+            }
+            row_t *r = &g_rows[g_nrows++];
+            r->type = R_MOD; r->idx = i;
+            snprintf(r->label, sizeof r->label, "%s", m->name);
+        }
+    }
+    row_t *r = &g_rows[g_nrows++];
+    r->type = R_HDR; r->idx = -1; snprintf(r->label, sizeof r->label, "apps");
+    r = &g_rows[g_nrows++];
+    r->type = R_APP; r->idx = APP_SNAKE; snprintf(r->label, sizeof r->label, "snake");
+    r = &g_rows[g_nrows++];
+    r->type = R_APP; r->idx = APP_ABOUT; snprintf(r->label, sizeof r->label, "about / wifi");
+
+    /* restore selection by name */
+    g_sel = -1;
+    for (int i = 0; i < g_nrows; i++)
+        if (g_rows[i].type != R_HDR && !strcmp(g_rows[i].label, g_sel_name)) { g_sel = i; break; }
+    if (g_sel < 0)
+        for (int i = 0; i < g_nrows; i++) if (g_rows[i].type != R_HDR) { g_sel = i; break; }
+    if (g_sel >= 0) snprintf(g_sel_name, sizeof g_sel_name, "%s", g_rows[g_sel].label);
+}
+
+static void move_sel(int d)
+{
+    if (g_sel < 0) return;
+    int i = g_sel;
+    for (int k = 0; k < g_nrows; k++) {
+        i = (i + d + g_nrows) % g_nrows;
+        if (g_rows[i].type != R_HDR) { g_sel = i; break; }
+    }
+    snprintf(g_sel_name, sizeof g_sel_name, "%s", g_rows[g_sel].label);
+}
+
+/* ======================= SPLASH: ASCII snake boot ======================= */
+static const char *LOGO_BIG[] = {
+    " ___ _    ___ ___ ___  _  ",
+    "| __| |  |_ _| _ \\ _ \\/_\\ ",
+    "| _|| |__ | ||  _/  _/ _ \\",
+    "|_| |____|___|_| |_|/_/ \\_\\",
+};
+#define SPLASH_FRAMES 34
+
+static int snake_y(int x, int base) { return base + (int)lround(sin(x * 0.7)); }
+
+static void draw_splash(void)
+{
+    int big = g_w >= 30 && g_h >= 10;
+    int logo_w = big ? (int)strlen(LOGO_BIG[3]) : 10;
+    int logo_x = (g_w - logo_w) / 2, logo_y = big ? 1 : g_h / 2 - 2;
+    int lane = big ? logo_y + 6 : logo_y + 2;          /* snake row */
+    int len = big ? 8 : 5;
+    int head = g_frame * (g_w + len + 2) / (SPLASH_FRAMES - 6) - 2; /* sweeps across */
+
+    /* logo is revealed behind the snake's head */
+    if (big) {
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; LOGO_BIG[r][c]; c++)
+                if (logo_x + c < head) {
+                    char ch[2] = { LOGO_BIG[r][c], 0 };
+                    put(logo_x + c, logo_y + r, C_BGRN, ch);
+                }
+    } else {
+        const char *t = "~ FLIPPA ~";
+        for (int c = 0; t[c]; c++)
+            if (logo_x + c < head) { char ch[2] = { t[c], 0 }; put(logo_x + c, logo_y, C_BGRN, ch); }
+    }
+    /* food the snake is heading for */
+    if (head < g_w - 2) put(g_w - 2, snake_y(g_w - 2, lane), C_RED, "*");
+    /* snake body */
+    for (int i = len; i >= 0; i--) {
+        int x = head - i;
+        if (x < 0 || x >= g_w) continue;
+        const char *c = i == 0 ? "@" : (i == len ? "." : ((x & 1) ? "o" : "O"));
+        put(x, snake_y(x, lane), i == 0 ? C_YEL : C_GRN, c);
+    }
+    /* boot status under the animation */
+    static const char *steps[] = { "mounting /data", "loading core", "scanning modules",
+                                   "starting http", "ready" };
+    int st = g_frame * 5 / SPLASH_FRAMES;
+    if (st > 4) st = 4;
+    char msg[64];
+    if (st == 2) snprintf(msg, sizeof msg, "modules: %d", mm_count());
+    else snprintf(msg, sizeof msg, "%s", steps[st]);
+    center(g_h - 2, C_DIM, msg);
+    bar(1, g_h - 1, g_w - 2, g_frame * 100 / SPLASH_FRAMES, C_GRN);
+    if (big) center(lane + 2, C_DIM, "custom firmware v" FLIPPA_VERSION);
+}
+
+/* ============================ SNAKE game =============================== */
+#define SN_MAX 512
+static struct { int x, y; } g_sn[SN_MAX];
+static int g_sn_len, g_dx, g_dy, g_ndx, g_ndy, g_fx, g_fy, g_score, g_hi, g_dead, g_paused;
+
+static void hi_path(char *p, size_t n) { snprintf(p, n, "%s/config/snake.hi", g_cfg.data_dir); }
+static void hi_load(void)
+{
+    char p[400];
+    hi_path(p, sizeof p);
+    FILE *f = fopen(p, "r");
+    if (f) { if (fscanf(f, "%d", &g_hi) != 1) g_hi = 0; fclose(f); }
+}
+static void hi_save(void)
+{
+    char p[400];
+    hi_path(p, sizeof p);
+    FILE *f = fopen(p, "w");
+    if (f) { fprintf(f, "%d\n", g_hi); fclose(f); }
+}
+
+static int sn_on(int x, int y)
+{
+    for (int i = 0; i < g_sn_len; i++) if (g_sn[i].x == x && g_sn[i].y == y) return 1;
+    return 0;
+}
+
+static void sn_food(void)
+{
+    for (int tries = 0; tries < 1000; tries++) {
+        int x = rand() % g_w, y = 1 + rand() % (g_h - 1);
+        if (!sn_on(x, y)) { g_fx = x; g_fy = y; return; }
+    }
+}
+
+static void sn_reset(void)
+{
+    g_w = g_cfg.ui_cols > CW ? CW : g_cfg.ui_cols;
+    g_h = g_cfg.ui_rows > CH ? CH : g_cfg.ui_rows;
+    g_sn_len = 3;
+    int y = g_h / 2;
+    for (int i = 0; i < g_sn_len; i++) { g_sn[i].x = 3 - i; g_sn[i].y = y; }
+    g_dx = g_ndx = 1; g_dy = g_ndy = 0;
+    g_score = 0; g_dead = 0; g_paused = 0;
+    sn_food();
+}
+
+static void sn_step(void)
+{
+    if (g_dead || g_paused) return;
+    g_dx = g_ndx; g_dy = g_ndy;
+    int nx = g_sn[0].x + g_dx, ny = g_sn[0].y + g_dy;
+    int grow = (nx == g_fx && ny == g_fy);
+    /* moving onto the tail cell is fine unless we grow (tail moves away) */
+    int hit = 0;
+    for (int i = 0; i < g_sn_len - (grow ? 0 : 1); i++)
+        if (g_sn[i].x == nx && g_sn[i].y == ny) hit = 1;
+    if (nx < 0 || nx >= g_w || ny < 1 || ny >= g_h || hit) {
+        g_dead = 1;
+        if (g_score > g_hi) { g_hi = g_score; hi_save(); }
+        return;
+    }
+    if (grow && g_sn_len < SN_MAX) g_sn_len++;
+    memmove(&g_sn[1], &g_sn[0], sizeof g_sn[0] * (size_t)(g_sn_len - 1));
+    g_sn[0].x = nx; g_sn[0].y = ny;
+    if (grow) { g_score++; sn_food(); }
+}
+
+static void draw_snake(void)
+{
+    fill_row(0, C_INV);
+    putf(0, 0, C_INV, " SNAKE %d", g_score);
+    char hi[16];
+    snprintf(hi, sizeof hi, "HI %d ", g_hi);
+    put(g_w - (int)strlen(hi), 0, C_INV, hi);
+    for (int y = 1; y < g_h; y++)        /* dotted floor so the board is visible */
+        for (int x = (y & 1) * 2; x < g_w; x += 4) put(x, y, C_DIM, ".");
+    put(g_fx, g_fy, C_RED, "*");
+    for (int i = g_sn_len - 1; i >= 0; i--)
+        put(g_sn[i].x, g_sn[i].y, i == 0 ? C_YEL : C_BGRN, i == 0 ? "@" : "o");
+    if (g_dead) {
+        center(g_h / 2 - 1, C_RED, " GAME OVER ");
+        center(g_h / 2, C_HI, g_w >= 20 ? " OK:again  <:exit " : " OK  /  < ");
+    } else if (g_paused) {
+        center(g_h / 2, C_YEL, " PAUSED ");
+    }
+}
+
+/* ============================== LIST ==================================== */
+static void header(const char *left)
+{
+    fill_row(0, C_INV);
+    put(0, 0, C_INV, left);
+    char r[32];
+    if (g_cfg.safe_mode) snprintf(r, sizeof r, "SAFE ");
+    else snprintf(r, sizeof r, "%d/%d ", mm_active_count(), mm_count());
+    put(g_w - (int)strlen(r), 0, C_INV, r);
+}
+
+static void footer(const char *hint)
+{
+    int y = g_h - 1;
+    if (now_s() < g_flash_until) { fill_row(y, C_BAR); put(0, y, C_BAR, g_flash); }
+    else put(0, y, C_DIM, hint);
+}
+
+static void draw_list(void)
+{
+    header(g_w >= 24 ? " FLIPPA " FLIPPA_VERSION : " FLIPPA");
+    int body = g_h - 2;
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + body) g_scroll = g_sel - body + 1;
+    /* show the category header above the selection when it fits */
+    if (g_scroll > 0 && g_rows[g_scroll - 1].type == R_HDR && g_sel - (g_scroll - 1) < body) g_scroll--;
+    if (g_scroll < 0) g_scroll = 0;
+    for (int r = 0; r < body && g_scroll + r < g_nrows; r++) {
+        row_t *row = &g_rows[g_scroll + r];
+        int y = 1 + r, sel = (g_scroll + r == g_sel);
+        if (row->type == R_HDR) {
+            char h[64];
+            snprintf(h, sizeof h, "-[%s]", row->label);
+            put(0, y, C_CYN, h);
+            for (int x = (int)strlen(h); x < g_w; x++) put(x, y, C_CYN, "-");
+            continue;
+        }
+        if (sel) fill_row(y, C_INV);
+        int base = sel ? C_INV : C_HI;
+        if (row->type == R_MOD) {
+            module_t *m = mm_at(row->idx);
+            if (!m) continue;
+            int ic;
+            const char *icon = state_icon(m, &ic);
+            put(0, y, sel ? C_INV : ic, icon);
+            int right = g_w >= 28 ? 10 : 0;
+            int namew = g_w - 2 - right;
+            char nm[64];
+            snprintf(nm, sizeof nm, "%-*.*s", namew, namew, m->name);
+            put(2, y, m->enabled ? base : (sel ? C_INV : C_DIM), nm);
+            if (right) {
+                int active = m->state == FZ_STATE_RUNNING && m->progress >= 0;
+                if (active) bar(g_w - right, y, right, m->progress, sel ? C_INV : C_GRN);
+                else put(g_w - right + 1, y, sel ? C_INV : state_col(m->state),
+                         m->valid ? mm_state_short(m->state) : "BAD");
+            }
+        } else {
+            put(0, y, sel ? C_INV : C_MAG, row->idx == APP_SNAKE ? "~" : "i");
+            put(2, y, base, row->label);
+        }
+    }
+    footer(g_w >= 24 ? "OK:run >:info KEY1:scan" : "OK:run >:info");
+}
+
+/* ============================= DETAIL =================================== */
+static void draw_detail(void)
+{
+    module_t *m = mm_at(g_detail_mod);
+    if (!m) { g_screen = S_LIST; draw_list(); return; }
+    char h[96];
+    snprintf(h, sizeof h, " %s %s", m->name, m->version);
+    header(h);
+    int y = 1;
+    put(0, y, C_DIM, "state ");
+    put(6, y++, state_col(m->state), m->valid ? mm_state_name(m->state) : "INVALID");
+    bar(0, y++, g_w, m->progress < 0 ? 0 : m->progress, C_BGRN);
+    if (m->status_text[0]) put(0, y++, C_HI, m->status_text);
+    if (!m->valid) put(0, y++, C_RED, m->invalid_reason);
+    put(0, y, C_DIM, "legal ");
+    put(6, y, !strcmp(m->legal, "SAFE") ? C_GRN : C_YEL, m->legal);
+    if (g_w >= 24) { put(16, y, C_DIM, "radio "); put(22, y, C_HI, m->radio); }
+    y++;
+    int room = g_h - 1 - y;
+    int start = m->log_n > room ? m->log_n - room : 0;
+    for (int i = start; i < m->log_n && y < g_h - 1; i++) {
+        int idx = (m->log_head - m->log_n + i + MM_LOG_LINES) % MM_LOG_LINES;
+        char lv = m->log[idx][0];
+        put(0, y++, lv == 'E' ? C_RED : lv == 'W' ? C_YEL : C_DIM, m->log[idx]);
+    }
+    int running = m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING;
+    footer(running ? "OK:stop <:back" : "OK:start <:back");
+}
+
+/* ============================== ABOUT =================================== */
+static void draw_about(void)
+{
+    header(" ABOUT");
+    sysinfo_t s;
+    sysinfo_read(&s);
+    int y = 1;
+    putf(0, y++, C_HI, "%s v%s", s.hostname, FLIPPA_VERSION);
+    putf(0, y++, C_DIM, "up %ldh%02ldm %.0fC", s.uptime_s / 3600, (s.uptime_s / 60) % 60, s.temp_c);
+    putf(0, y++, C_DIM, "ram %ld/%ldMB", s.mem_total_mb - s.mem_avail_mb, s.mem_total_mb);
+    /* one IP per line: what the phone needs */
+    char ips[160];
+    snprintf(ips, sizeof ips, "%s", s.ips[0] ? s.ips : "no network");
+    for (char *save, *t = strtok_r(ips, ",", &save); t && y < g_h - 2; t = strtok_r(NULL, ",", &save)) {
+        while (*t == ' ') t++;
+        put(0, y++, C_GRN, t);
+    }
+    if (g_cfg.http_enabled && y < g_h - 1)
+        putf(0, y++, C_CYN, "web :%d %s", g_cfg.http_port, strcmp(g_cfg.http_bind, "127.0.0.1") ? "on" : "local");
+    footer("<:back");
+}
+
+/* ============================== render ================================== */
+static void render(void)
+{
+    if (!g_cfg.ui_enabled || g_out < 0) return;
+    g_w = g_cfg.ui_cols > CW ? CW : g_cfg.ui_cols;
+    g_h = g_cfg.ui_rows > CH ? CH : g_cfg.ui_rows;
+    cv_clear();
+    switch (g_screen) {
+    case S_SPLASH: draw_splash(); break;
+    case S_LIST:   draw_list(); break;
+    case S_DETAIL: draw_detail(); break;
+    case S_SNAKE:  draw_snake(); break;
+    case S_ABOUT:  draw_about(); break;
+    }
+    sbuf_t b = { 0 };
+    for (int y = 0; y < g_h; y++) {
+        int cur = -1;
+        sb_printf(&b, "\033[%d;1H", y + 1);
+        for (int x = 0; x < g_w; x++) {
+            int c = g_col[y][x];
+            if (!g_cfg.ui_color) c = (c == C_INV || c == C_BAR) ? C_INV : C_DEF;
+            if (c != cur) {
+                sb_printf(&b, "%s", (!g_cfg.ui_color && c == C_INV) ? "\033[0;7m" : g_ansi[c]);
+                cur = c;
+            }
+            sb_printf(&b, "%c", g_cell[y][x]);
+        }
+        sb_printf(&b, "\033[0m");
+    }
+    ssize_t w = write(g_out, b.buf, b.len);
+    (void)w;
+    sb_free(&b);
+    g_dirty = 0;
+}
+
+void ui_render(int force)
+{
+    if (force) g_dirty = 1;
+    if (g_dirty) render();
+}
+
+/* called every 100 ms from the main loop */
+void ui_tick(void)
+{
+    static double last_full;
+    if (mm_take_changed()) { build_rows(); g_dirty = 1; }
+    if (!g_cfg.ui_enabled) return;
+    g_tick++;
+    g_frame++;
+    if (g_screen == S_SPLASH) {
+        if (g_frame >= SPLASH_FRAMES) go(S_LIST);
+        g_dirty = 1;
+    } else if (g_screen == S_SNAKE) {
+        int every = g_score >= 10 ? 1 : 2;          /* speeds up after 10 points */
+        if (g_frame % every == 0) { sn_step(); g_dirty = 1; }
+    } else if (g_screen == S_LIST && mm_active_count() > 0 && (g_tick & 1)) {
+        g_dirty = 1;                                /* spinner */
+    }
+    double t = now_s();
+    if (t - last_full >= 1.0) { last_full = t; g_dirty = 1; }
+    if (g_dirty) render();
+}
+
+/* ============================== input =================================== */
+static void open_action(void)
+{
+    if (g_sel < 0) return;
+    row_t *r = &g_rows[g_sel];
+    char err[160];
+    if (r->type == R_APP) {
+        if (r->idx == APP_SNAKE) { sn_reset(); go(S_SNAKE); }
+        else go(S_ABOUT);
+        return;
+    }
+    module_t *m = mm_at(r->idx);
+    if (!m) return;
+    if (m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING) {
+        mm_stop(m->name); flash("stopping");
+    } else if (m->state == FZ_STATE_DISABLED) {
+        mm_set_enabled(m->name, 1); flash("enabled");
+    } else if (mm_start(m->name, err, sizeof err) != 0) {
+        flash(err);
+    } else {
+        flash("started");
+        g_detail_mod = r->idx;
+        go(S_DETAIL);
+    }
+}
+
+void ui_key(fz_key_t k)
+{
+    if (k == FZ_KEY_NONE) return;
+    g_dirty = 1;
+    switch (g_screen) {
+    case S_SPLASH:
+        go(S_LIST);
+        break;
+    case S_LIST:
+        if (k == FZ_KEY_UP) move_sel(-1);
+        else if (k == FZ_KEY_DOWN) move_sel(1);
+        else if (k == FZ_KEY_OK) open_action();
+        else if (k == FZ_KEY_RIGHT && g_sel >= 0) {
+            if (g_rows[g_sel].type == R_MOD) { g_detail_mod = g_rows[g_sel].idx; go(S_DETAIL); }
+            else open_action();
+        } else if (k == FZ_KEY_AUX1) { mm_rescan(); build_rows(); flash("rescanned"); }
+        break;
+    case S_DETAIL:
+        if (k == FZ_KEY_LEFT || k == FZ_KEY_BACK) go(S_LIST);
+        else if (k == FZ_KEY_OK) {
+            module_t *m = mm_at(g_detail_mod);
+            char err[160];
+            if (!m) break;
+            if (m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING) { mm_stop(m->name); flash("stopping"); }
+            else if (mm_start(m->name, err, sizeof err) != 0) flash(err);
+        }
+        break;
+    case S_SNAKE:
+        if (g_dead) {
+            if (k == FZ_KEY_OK) sn_reset();
+            else if (k == FZ_KEY_LEFT || k == FZ_KEY_BACK) go(S_LIST);
+            break;
+        }
+        if (k == FZ_KEY_BACK) { go(S_LIST); break; }
+        if (k == FZ_KEY_OK) { g_paused = !g_paused; break; }
+        if (k == FZ_KEY_UP && g_dy != 1) { g_ndx = 0; g_ndy = -1; }
+        else if (k == FZ_KEY_DOWN && g_dy != -1) { g_ndx = 0; g_ndy = 1; }
+        else if (k == FZ_KEY_LEFT && g_dx != 1) { g_ndx = -1; g_ndy = 0; }
+        else if (k == FZ_KEY_RIGHT && g_dx != -1) { g_ndx = 1; g_ndy = 0; }
+        break;
+    case S_ABOUT:
+        if (k == FZ_KEY_LEFT || k == FZ_KEY_BACK || k == FZ_KEY_OK) go(S_LIST);
+        break;
+    }
+    render();
+}
+
 static fz_key_t map_evdev(int code)
 {
     switch (code) {
@@ -60,7 +628,7 @@ static fz_key_t map_evdev(int code)
     case KEY_DOWN: return FZ_KEY_DOWN;
     case KEY_LEFT: return FZ_KEY_LEFT;
     case KEY_RIGHT: return FZ_KEY_RIGHT;
-    case KEY_ENTER: case KEY_KPENTER: case KEY_SELECT: case KEY_OK: return FZ_KEY_OK;
+    case KEY_ENTER: case KEY_KPENTER: case KEY_SELECT: case KEY_OK: case KEY_SPACE: return FZ_KEY_OK;
     case KEY_ESC: case KEY_BACKSPACE: case KEY_BACK: return FZ_KEY_BACK;
     case KEY_F1: case KEY_1: return FZ_KEY_AUX1;
     case KEY_F2: case KEY_2: return FZ_KEY_AUX2;
@@ -99,11 +667,14 @@ static void open_evdev(void)
             close(fd);
         }
     }
-    if (!g_nev) LOGI("ui: no evdev key devices found (buttons not configured yet?)");
+    if (!g_nev) LOGI("ui: no evdev key devices (buttons not configured yet?) - phone/HTTP still works");
 }
 
 int ui_init(void)
 {
+    srand((unsigned)time(NULL));
+    hi_load();
+    build_rows();
     if (!g_cfg.ui_enabled) return 0;
     if (!strcmp(g_cfg.ui_tty, "-")) {
         g_out = STDOUT_FILENO;
@@ -111,7 +682,7 @@ int ui_init(void)
     } else {
         g_out = g_in = open(g_cfg.ui_tty, O_RDWR | O_NOCTTY | O_CLOEXEC);
         if (g_out < 0) {
-            LOGW("ui: cannot open %s: %s (UI disabled)", g_cfg.ui_tty, strerror(errno));
+            LOGW("ui: cannot open %s: %s (screen UI off, phone/HTTP still works)", g_cfg.ui_tty, strerror(errno));
             g_cfg.ui_enabled = 0;
             return -1;
         }
@@ -124,17 +695,18 @@ int ui_init(void)
         tcsetattr(g_in, TCSANOW, &t);
         g_raw = 1;
     }
-    ssize_t w = write(g_out, "\033[?25l", 6);   /* hide cursor */
+    ssize_t w = write(g_out, "\033[?25l\033[2J", 10);   /* hide cursor, clear */
     (void)w;
     open_evdev();
-    ui_render(1);
+    if (!g_cfg.ui_splash) g_screen = S_LIST;
+    render();
     return 0;
 }
 
 void ui_shutdown(void)
 {
     if (g_out < 0) return;
-    ssize_t w = write(g_out, "\033[?25h\033[2J\033[H", 13);
+    ssize_t w = write(g_out, "\033[0m\033[?25h\033[2J\033[H", 17);
     (void)w;
     if (g_raw) tcsetattr(g_in, TCSANOW, &g_saved);
     for (int i = 0; i < g_nev; i++) close(g_ev[i]);
@@ -155,10 +727,10 @@ int ui_handle_fd(int fd)
     for (int i = 0; i < g_nev; i++) mine |= (g_ev[i] == fd);
     if (!mine) return 0;
     if (g_raw && fd == g_in) {
-        char b[16];
+        char b[32];
         ssize_t r = read(g_in, b, sizeof b);
         for (ssize_t i = 0; i < r; i++) {
-            if (b[i] == 27 && i + 2 < r && b[i + 1] == '[') {
+            if (b[i] == 27 && i + 2 < r && (b[i + 1] == '[' || b[i + 1] == 'O')) {
                 char c = b[i + 2];
                 i += 2;
                 ui_key(c == 'A' ? FZ_KEY_UP : c == 'B' ? FZ_KEY_DOWN :
@@ -166,15 +738,16 @@ int ui_handle_fd(int fd)
             } else if (b[i] == '\n' || b[i] == '\r' || b[i] == ' ') ui_key(FZ_KEY_OK);
             else if (b[i] == 127 || b[i] == 8 || b[i] == 'q' || b[i] == 27) ui_key(FZ_KEY_BACK);
             else if (b[i] == 'r') ui_key(FZ_KEY_AUX1);
-            else if (b[i] == 'k') ui_key(FZ_KEY_UP);
-            else if (b[i] == 'j') ui_key(FZ_KEY_DOWN);
+            else if (b[i] == 'k' || b[i] == 'w') ui_key(FZ_KEY_UP);
+            else if (b[i] == 'j' || b[i] == 's') ui_key(FZ_KEY_DOWN);
+            else if (b[i] == 'h' || b[i] == 'a') ui_key(FZ_KEY_LEFT);
+            else if (b[i] == 'l' || b[i] == 'd') ui_key(FZ_KEY_RIGHT);
         }
         return 1;
     }
     struct input_event ev[16];
     ssize_t r = read(fd, ev, sizeof ev);
     if (r < 0 && errno != EAGAIN) {
-        /* device unplugged: drop it */
         for (int i = 0; i < g_nev; i++)
             if (g_ev[i] == fd) { close(fd); g_ev[i] = g_ev[--g_nev]; break; }
         return 1;
@@ -182,111 +755,8 @@ int ui_handle_fd(int fd)
     for (ssize_t i = 0; i < r / (ssize_t)sizeof ev[0]; i++) {
         if (ev[i].type != EV_KEY) continue;
         fz_key_t k = map_evdev(ev[i].code);
-        /* press, plus auto-repeat for scrolling */
-        if (ev[i].value == 1 || (ev[i].value == 2 && (k == FZ_KEY_UP || k == FZ_KEY_DOWN)))
+        if (ev[i].value == 1 || (ev[i].value == 2 && (k == FZ_KEY_UP || k == FZ_KEY_DOWN) && g_screen != S_SNAKE))
             ui_key(k);
     }
     return 1;
-}
-
-static void flash(const char *msg)
-{
-    snprintf(g_flash, sizeof g_flash, "%s", msg);
-    g_flash_until = now_s() + 3;
-}
-
-void ui_key(fz_key_t k)
-{
-    int n = mm_count();
-    module_t *m = mm_at(g_sel);
-    char err[160];
-    switch (k) {
-    case FZ_KEY_UP:    if (g_view == 0 && n) g_sel = (g_sel + n - 1) % n; break;
-    case FZ_KEY_DOWN:  if (g_view == 0 && n) g_sel = (g_sel + 1) % n; break;
-    case FZ_KEY_RIGHT: if (m) g_view = 1; break;
-    case FZ_KEY_LEFT:
-    case FZ_KEY_BACK:  g_view = 0; break;
-    case FZ_KEY_AUX1:  mm_rescan(); flash("rescanned"); break;
-    case FZ_KEY_OK:
-        if (!m) break;
-        if (m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING) {
-            mm_stop(m->name);
-            flash("stopping");
-        } else if (m->state == FZ_STATE_DISABLED) {
-            mm_set_enabled(m->name, 1);
-            flash("enabled");
-        } else if (mm_start(m->name, err, sizeof err) != 0) {
-            flash(err);
-        } else {
-            flash("started");
-        }
-        break;
-    default: return;
-    }
-    ui_render(1);
-}
-
-/* Write one line clipped to the grid width */
-static void line(sbuf_t *b, int *row, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
-static void line(sbuf_t *b, int *row, const char *fmt, ...)
-{
-    if (*row >= g_cfg.ui_rows) return;
-    char tmp[256];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(tmp, sizeof tmp, fmt, ap);
-    va_end(ap);
-    if ((int)strlen(tmp) > g_cfg.ui_cols) tmp[g_cfg.ui_cols] = 0;
-    sb_printf(b, "\033[%d;1H%s\033[K", *row + 1, tmp);
-    (*row)++;
-}
-
-void ui_render(int force)
-{
-    if (!g_cfg.ui_enabled || g_out < 0) return;
-    double t = now_s();
-    int ch = mm_take_changed();
-    if (!force && !ch && t - g_last_render < 1.0) return;
-    g_last_render = t;
-
-    int n = mm_count();
-    if (g_sel >= n) g_sel = n ? n - 1 : 0;
-    sbuf_t b = { 0 };
-    int row = 0;
-    sb_printf(&b, "\033[H");
-    const char *footer = (t < g_flash_until) ? g_flash : (g_view ? "OK:run <:back" : "OK:run >:info");
-
-    if (g_view == 0 || !mm_at(g_sel)) {
-        line(&b, &row, "FLIPPA %s%s %d/%d", FLIPPA_VERSION, g_cfg.safe_mode ? " SAFE" : "",
-             mm_active_count(), n);
-        int body = g_cfg.ui_rows - 2;
-        int first = g_sel >= body ? g_sel - body + 1 : 0;
-        if (!n) line(&b, &row, " (no modules)");
-        for (int i = first; i < n && i < first + body; i++) {
-            module_t *m = mm_at(i);
-            int namew = g_cfg.ui_cols - 7;
-            if (namew < 4) namew = 4;
-            line(&b, &row, "%c%-*.*s %5s", i == g_sel ? '>' : ' ', namew, namew, m->name,
-                 m->valid ? mm_state_short(m->state) : "BAD");
-        }
-    } else {
-        module_t *m = mm_at(g_sel);
-        line(&b, &row, "%s %s", m->name, m->version);
-        if (m->progress >= 0) line(&b, &row, "%s %d%%", mm_state_name(m->state), m->progress);
-        else line(&b, &row, "%s", mm_state_name(m->state));
-        if (m->status_text[0]) line(&b, &row, "%s", m->status_text);
-        line(&b, &row, "legal:%s", m->legal);
-        if (!m->valid) line(&b, &row, "!%s", m->invalid_reason);
-        int room = g_cfg.ui_rows - 1 - row;
-        int start = m->log_n > room ? m->log_n - room : 0;
-        for (int i = start; i < m->log_n; i++) {
-            int idx = (m->log_head - m->log_n + i + MM_LOG_LINES) % MM_LOG_LINES;
-            line(&b, &row, "%s", m->log[idx]);
-        }
-    }
-    while (row < g_cfg.ui_rows - 1) line(&b, &row, "%s", "");
-    line(&b, &row, "%s", footer);
-    ssize_t w = write(g_out, b.buf, b.len);
-    (void)w;
-    sb_free(&b);
 }
