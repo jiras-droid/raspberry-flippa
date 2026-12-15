@@ -1,0 +1,36 @@
+# badusb - module manifest. See docs/04-plugin-abi.md.
+# USB HID keyboard injection (DuckyScript)
+
+[module]
+name = "badusb"
+version = "0.1.0"
+abi = 1
+category = "usb"
+description = "USB HID keyboard injection (DuckyScript)"
+entry = "module.so"
+author = "jirka"
+
+[hardware]
+required = ["USB-C OTG cable"]
+buses = []
+gpio = []
+
+[radio]
+mode = "none"
+
+[resources]
+ram_mb = 1
+timeout_s = 0
+heartbeat_s = 10
+
+[legal]
+label = "OWN-DEVICES-ONLY"
+notes = "Only on computers you own or are explicitly authorized to test."
+
+[deps]
+modules = []
+packages = []
+min_core = "0.1.0"
+
+[permissions]
+caps = ["usb_gadget"]

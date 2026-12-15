@@ -151,6 +151,11 @@ static int load_manifest(module_t *m, const char *dir)
     struct stat st;
     snprintf(path, sizeof path, "%s/web/ui.js", dir);
     m->has_ui = stat(path, &st) == 0;
+    /* transmit/emulate/write capability -> physical confirm or an explicit
+     * "confirm" needed before it runs (enforced here, on the Pi) */
+    m->gated = strcmp(m->radio, "transmit-capable") == 0 ||
+               strcmp(m->legal, "TX-LICENSED") == 0 || strcmp(m->legal, "LAB-ONLY") == 0 ||
+               strcmp(m->legal, "OWN-DEVICES-ONLY") == 0;
     if (m->abi != VP_ABI_MAJOR) {
         m->valid = 0;
         snprintf(m->invalid_reason, sizeof m->invalid_reason,
@@ -255,12 +260,17 @@ static int csv_overlap(const char *a, const char *b, char *hit, size_t hitlen)
     return 0;
 }
 
-int mm_start(const char *name, char *err, size_t errlen)
+int mm_start(const char *name, int confirmed, char *err, size_t errlen)
 {
     module_t *m = mm_find(name);
     if (!m) { snprintf(err, errlen, "no such module"); return -ENOENT; }
     if (!m->valid) { snprintf(err, errlen, "invalid: %s", m->invalid_reason); return -EINVAL; }
     if (!m->enabled) { snprintf(err, errlen, "disabled (enable it first)"); return -EPERM; }
+    if (m->gated && !confirmed) {
+        snprintf(err, errlen, "confirm: %s can transmit/emulate (%s). Only on hardware you own "
+                 "or are authorized to test, within local radio rules.", m->name, m->legal);
+        return -EACCES;
+    }
     if (is_active(m)) { snprintf(err, errlen, "already running"); return -EALREADY; }
     if (mm_active_count() >= g_cfg.max_active) {
         snprintf(err, errlen, "another module is active (max_active=%d)", g_cfg.max_active);

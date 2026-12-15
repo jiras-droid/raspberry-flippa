@@ -4,6 +4,42 @@
 [library]
 abi = 1
 
+[modules.gpio]
+path = "modules/hardware/gpio"
+version = "0.1.0"
+category = "hardware"
+description = "Read/write GPIO pins and simple PWM"
+radio = "none"
+legal = "SAFE"
+caps = "gpio"
+
+[modules.ir]
+path = "modules/ir/ir"
+version = "0.1.0"
+category = "ir"
+description = "Capture and replay infrared remotes"
+radio = "none"
+legal = "SAFE"
+caps = "gpio"
+
+[modules.subghz]
+path = "modules/rf/subghz"
+version = "0.1.0"
+category = "rf"
+description = "Sub-GHz capture, frequency scan and replay (CC1101)"
+radio = "transmit-capable"
+legal = "TX-LICENSED"
+caps = "spi,gpio"
+
+[modules.nfc]
+path = "modules/rfid/nfc"
+version = "0.1.0"
+category = "rfid"
+description = "13.56 MHz NFC/RFID read and dump (MFRC522)"
+radio = "none"
+legal = "OWN-DEVICES-ONLY"
+caps = "spi,gpio"
+
 [modules.hello-stub]
 path = "modules/system/hello-stub"
 version = "0.1.0"
@@ -12,4 +48,13 @@ description = "Reference stub: runs 5 s, reports progress, exits OK"
 radio = "none"
 legal = "SAFE"
 caps = ""
+
+[modules.badusb]
+path = "modules/usb/badusb"
+version = "0.1.0"
+category = "usb"
+description = "USB HID keyboard injection (DuckyScript)"
+radio = "none"
+legal = "OWN-DEVICES-ONLY"
+caps = "usb_gadget"
 

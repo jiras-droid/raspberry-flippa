@@ -78,7 +78,7 @@ static void cmd_json(sbuf_t *o)
         sb_printf(o, ",\"enabled\":%s,\"valid\":%s,\"reason\":", m->enabled ? "true" : "false",
                   m->valid ? "true" : "false");
         js(o, m->invalid_reason);
-        sb_printf(o, ",\"ui\":%s,\"crashes\":%d,\"log\":[", m->has_ui ? "true" : "false", m->crashes);
+        sb_printf(o, ",\"ui\":%s,\"gated\":%s,\"crashes\":%d,\"log\":[", m->has_ui ? "true" : "false", m->gated ? "true" : "false", m->crashes);
         for (int k = 0; k < m->log_n; k++) {
             int idx = (m->log_head - m->log_n + k + MM_LOG_LINES) % MM_LOG_LINES;
             if (k) sb_printf(o, ",");
@@ -128,8 +128,9 @@ int cmd_exec(const char *line, sbuf_t *o)
             }
         }
     } else if (!strcmp(c, "start") && a) {
-        char err[160];
-        if (mm_start(a, err, sizeof err) != 0) { sb_printf(o, "ERR %s\n", err); return -1; }
+        char err[200];
+        int confirmed = argv[2] && !strcmp(argv[2], "confirm");
+        if (mm_start(a, confirmed, err, sizeof err) != 0) { sb_printf(o, "ERR %s\n", err); return -1; }
         sb_printf(o, "OK starting %s\n", a);
     } else if (!strcmp(c, "stop")) {
         int n = mm_stop(a);

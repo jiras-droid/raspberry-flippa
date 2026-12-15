@@ -254,7 +254,7 @@ function renderMods() {
       <div class="nm">${esc(m.name)}</div>${btn}
       <div class="ds"><span class="st-${m.state}">${esc(m.state)}</span>${m.status ? " &middot; " + esc(m.status) : ""}${m.description ? "<br>" + esc(m.description) : ""}</div>
       ${run || m.state === "EXITED_OK" ? `<div class="asciibar">${bar(m.progress, 18)}</div>` : ""}
-      <div class="meta"><span class="tag ${legalCls(m.legal)}">${esc(m.legal)}</span><span class="tag">radio:${esc(m.radio)}</span><span class="tag">v${esc(m.version)}</span>${m.crashes ? `<span class="tag bad">crashes:${m.crashes}</span>` : ""}</div>
+      <div class="meta"><span class="tag ${legalCls(m.legal)}">${esc(m.legal)}</span><span class="tag">radio:${esc(m.radio)}</span><span class="tag">v${esc(m.version)}</span>${m.gated ? `<span class="tag warn">TX</span>` : ""}${m.crashes ? `<span class="tag bad">crashes:${m.crashes}</span>` : ""}</div>
     </div>`;
   }
   $("mods").innerHTML = html;
@@ -427,7 +427,18 @@ connectEvents();
 /* ------------------------------------------------ events */
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-a]");
-  if (a) { e.stopPropagation(); const [verb, name] = a.dataset.a.split("/"); act(a.dataset.a, verb + " " + name); return; }
+  if (a) {
+    e.stopPropagation();
+    const [verb, name] = a.dataset.a.split("/");
+    if (verb === "start") {
+      const m = S && S.modules.find(x => x.name === name);
+      if (m && m.gated && !confirm(`${name} can transmit or emulate.\n\nOnly use it on hardware you own or are authorized to test, within your local radio rules.\n\nStart it?`)) return;
+      act(m && m.gated ? `start/${name}/confirm` : a.dataset.a, "start " + name);
+      return;
+    }
+    act(a.dataset.a, verb + " " + name);
+    return;
+  }
   const c = e.target.closest(".chip");
   if (c) { CAT = c.dataset.c; renderMods(); return; }
   const card = e.target.closest(".card");

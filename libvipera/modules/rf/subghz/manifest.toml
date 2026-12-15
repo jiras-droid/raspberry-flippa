@@ -1,0 +1,36 @@
+# subghz - module manifest. See docs/04-plugin-abi.md.
+# Sub-GHz capture, frequency scan and replay (CC1101)
+
+[module]
+name = "subghz"
+version = "0.1.0"
+abi = 1
+category = "rf"
+description = "Sub-GHz capture, frequency scan and replay (CC1101)"
+entry = "module.so"
+author = "jirka"
+
+[hardware]
+required = ["CC1101 SPI module"]
+buses = ["spi0.0"]
+gpio = ["gpio25"]
+
+[radio]
+mode = "transmit-capable"
+
+[resources]
+ram_mb = 2
+timeout_s = 0
+heartbeat_s = 10
+
+[legal]
+label = "TX-LICENSED"
+notes = "Transmit only on bands/devices you may legally use. See docs/01 legal notes."
+
+[deps]
+modules = []
+packages = []
+min_core = "0.1.0"
+
+[permissions]
+caps = ["spi", "gpio"]

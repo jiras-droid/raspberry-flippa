@@ -92,7 +92,11 @@ echo "== 4/4 add recovery + data partitions"
 rm -rf "$WORK/data" "$WORK/recovery" 2>/dev/null || sudo rm -rf "$WORK/data" "$WORK/recovery"
 D=$WORK/data R=$WORK/recovery
 mkdir -p "$D"/{modules,captures,config/modules,config/system-connections,logs/modules} "$R"/{core,updates}
-cp -a "$ROOT/libvipera/out/hello-stub" "$D/modules/"
+# ship every built module bundle (the stub + the Flipper-style set)
+for mod in "$ROOT"/libvipera/out/*/; do
+  [ -f "$mod/module.so" ] || continue
+  cp -a "$mod" "$D/modules/"
+done
 cat > "$D/config/vipera.conf" <<C
 # Persistent overrides for /etc/vipera/vipera.conf. Same format; only put the
 # keys you want to change here. Restart: sudo systemctl restart vipera

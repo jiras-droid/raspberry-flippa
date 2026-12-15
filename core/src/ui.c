@@ -549,11 +549,28 @@ void ui_tick(void)
 }
 
 /* ============================== input =================================== */
+/* gated (transmit/emulate) modules need a deliberate second OK on the device,
+ * like Flipper's "are you sure". A physical double-press is the consent. */
+static int g_confirm_idx = -1;
+static double g_confirm_t;
+
+static void try_start(module_t *m, int idx)
+{
+    char err[200];
+    if (m->gated && !(g_confirm_idx == idx && now_s() - g_confirm_t < 5.0)) {
+        g_confirm_idx = idx; g_confirm_t = now_s();
+        flash("TX/emulate - OK again to confirm");
+        return;
+    }
+    g_confirm_idx = -1;
+    if (mm_start(m->name, m->gated ? 1 : 0, err, sizeof err) != 0) flash(err);
+    else { flash("started"); g_detail_mod = idx; go(S_DETAIL); }
+}
+
 static void open_action(void)
 {
     if (g_sel < 0) return;
     row_t *r = &g_rows[g_sel];
-    char err[160];
     if (r->type == R_APP) {
         if (r->idx == APP_SNAKE) { sn_reset(); go(S_SNAKE); }
         else go(S_ABOUT);
@@ -565,12 +582,8 @@ static void open_action(void)
         mm_stop(m->name); flash("stopping");
     } else if (m->state == VP_STATE_DISABLED) {
         mm_set_enabled(m->name, 1); flash("enabled");
-    } else if (mm_start(m->name, err, sizeof err) != 0) {
-        flash(err);
     } else {
-        flash("started");
-        g_detail_mod = r->idx;
-        go(S_DETAIL);
+        try_start(m, r->idx);
     }
 }
 
@@ -595,10 +608,9 @@ void ui_key(vp_key_t k)
         if (k == VP_KEY_LEFT || k == VP_KEY_BACK) go(S_LIST);
         else if (k == VP_KEY_OK) {
             module_t *m = mm_at(g_detail_mod);
-            char err[160];
             if (!m) break;
             if (m->state == VP_STATE_RUNNING || m->state == VP_STATE_STARTING) { mm_stop(m->name); flash("stopping"); }
-            else if (mm_start(m->name, err, sizeof err) != 0) flash(err);
+            else try_start(m, g_detail_mod);
         }
         break;
     case S_SNAKE:

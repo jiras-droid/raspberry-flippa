@@ -20,6 +20,7 @@ typedef struct {
 
     /* from index.toml */
     int  enabled, order;
+    int  gated;                 /* can transmit/emulate: start needs confirmation */
 
     /* runtime */
     vp_state_t state;
@@ -44,7 +45,7 @@ int         mm_count(void);
 module_t   *mm_at(int i);
 module_t   *mm_find(const char *name);
 int         mm_active_count(void);
-int         mm_start(const char *name, char *err, size_t errlen);
+int         mm_start(const char *name, int confirmed, char *err, size_t errlen);
 int         mm_stop(const char *name);  /* NULL = all */
 void        mm_stop_all_blocking(int grace_s);
 int         mm_set_enabled(const char *name, int enabled);

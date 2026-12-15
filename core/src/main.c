@@ -245,7 +245,7 @@ int main(int argc, char **argv)
 
     if (g_cfg.autostart[0] && !g_cfg.safe_mode) {
         char err[160];
-        if (mm_start(g_cfg.autostart, err, sizeof err) != 0)
+        if (mm_start(g_cfg.autostart, 1, err, sizeof err) != 0)
             LOGW("autostart %s: %s", g_cfg.autostart, err);
     }
 

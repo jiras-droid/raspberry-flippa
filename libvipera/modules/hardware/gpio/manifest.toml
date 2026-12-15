@@ -1,0 +1,36 @@
+# gpio - module manifest. See docs/04-plugin-abi.md.
+# Read/write GPIO pins and simple PWM
+
+[module]
+name = "gpio"
+version = "0.1.0"
+abi = 1
+category = "hardware"
+description = "Read/write GPIO pins and simple PWM"
+entry = "module.so"
+author = "jirka"
+
+[hardware]
+required = []
+buses = []
+gpio = []
+
+[radio]
+mode = "none"
+
+[resources]
+ram_mb = 1
+timeout_s = 0
+heartbeat_s = 5
+
+[legal]
+label = "SAFE"
+notes = "Local pins only. No radio."
+
+[deps]
+modules = []
+packages = ["gpiod"]
+min_core = "0.1.0"
+
+[permissions]
+caps = ["gpio"]
