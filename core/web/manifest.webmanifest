@@ -1,7 +1,7 @@
 {
-  "name": "flippa",
-  "short_name": "flippa",
-  "description": "Control your flippa device from your phone",
+  "name": "vipera",
+  "short_name": "vipera",
+  "description": "Control your vipera device from your phone",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",

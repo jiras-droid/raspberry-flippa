@@ -1,11 +1,11 @@
 /* modmgr.h - Module Manager: discovers modules under /data/modules, starts
- * each in an isolated flippa-runner process, tracks state, and enforces the
+ * each in an isolated vipera-runner process, tracks state, and enforces the
  * watchdog/timeouts and "one active module" policy. */
-#ifndef FLIPPA_MODMGR_H
-#define FLIPPA_MODMGR_H
+#ifndef VIPERA_MODMGR_H
+#define VIPERA_MODMGR_H
 #include <poll.h>
 #include <sys/types.h>
-#include "flippa/module.h"
+#include "vipera/module.h"
 
 #define MM_LOG_LINES 8
 
@@ -22,7 +22,7 @@ typedef struct {
     int  enabled, order;
 
     /* runtime */
-    fz_state_t state;
+    vp_state_t state;
     int  progress;
     char status_text[64];
     pid_t pid;
@@ -51,6 +51,6 @@ void        mm_handle_fd(int fd);
 void        mm_reap(void);
 void        mm_tick(void);              /* watchdog, call every ~250 ms */
 int         mm_take_changed(void);      /* UI redraw flag */
-const char *mm_state_name(fz_state_t s);
-const char *mm_state_short(fz_state_t s);
+const char *mm_state_name(vp_state_t s);
+const char *mm_state_short(vp_state_t s);
 #endif

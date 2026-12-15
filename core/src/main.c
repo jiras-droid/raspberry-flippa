@@ -1,9 +1,9 @@
-/* main.c - flippa core daemon.
+/* main.c - vipera core daemon.
  *
- *   flippa [-c extra.conf] [--dev DIR] [--no-ui] [--no-http]
+ *   vipera [-c extra.conf] [--dev DIR] [--no-ui] [--no-http]
  *
- * Config is layered: /etc/flippa/flippa.conf (read-only image defaults),
- * then /data/config/flippa.conf (your overrides), then any -c files.
+ * Config is layered: /etc/vipera/vipera.conf (read-only image defaults),
+ * then /data/config/vipera.conf (your overrides), then any -c files.
  * --dev DIR runs everything under DIR (for testing on a PC): data in DIR,
  * UI on this terminal, runner next to this binary.
  *
@@ -60,8 +60,8 @@ static void cfg_defaults(void)
 {
     memset(&g_cfg, 0, sizeof g_cfg);
     snprintf(g_cfg.data_dir, sizeof g_cfg.data_dir, "/data");
-    snprintf(g_cfg.runner, sizeof g_cfg.runner, "/usr/lib/flippa/flippa-runner");
-    snprintf(g_cfg.ctl_sock, sizeof g_cfg.ctl_sock, "/run/flippa/ctl.sock");
+    snprintf(g_cfg.runner, sizeof g_cfg.runner, "/usr/lib/vipera/vipera-runner");
+    snprintf(g_cfg.ctl_sock, sizeof g_cfg.ctl_sock, "/run/vipera/ctl.sock");
     g_cfg.max_active = 1;
     g_cfg.start_timeout_s = 10;
     g_cfg.stop_grace_s = 3;
@@ -74,7 +74,7 @@ static void cfg_defaults(void)
     g_cfg.ui_enabled = 1;
     g_cfg.ui_color = 1;
     g_cfg.ui_splash = 1;
-    snprintf(g_cfg.http_web_dir, sizeof g_cfg.http_web_dir, "/usr/share/flippa/web");
+    snprintf(g_cfg.http_web_dir, sizeof g_cfg.http_web_dir, "/usr/share/vipera/web");
     g_cfg.http_enabled = 1;
     snprintf(g_cfg.http_bind, sizeof g_cfg.http_bind, "127.0.0.1");
     g_cfg.http_port = 8080;
@@ -122,7 +122,7 @@ static char g_bootcount_path[400];
 
 static void check_safe_mode(void)
 {
-    const char *flags[] = { "/boot/firmware/flippa-safe", "/boot/firmware/flippa-safe.txt", NULL };
+    const char *flags[] = { "/boot/firmware/vipera-safe", "/boot/firmware/vipera-safe.txt", NULL };
     char p[400];
     for (int i = 0; flags[i]; i++)
         if (access(flags[i], F_OK) == 0) g_cfg.safe_mode = 1;
@@ -174,7 +174,7 @@ int main(int argc, char **argv)
         else if (o == 'd') dev = optarg;
         else if (o == 'u') no_ui = 1;
         else if (o == 'h') no_http = 1;
-        else if (o == 'v') { printf("flippa %s (abi %d.%d)\n", FLIPPA_VERSION, FZ_ABI_MAJOR, FZ_ABI_MINOR); return 0; }
+        else if (o == 'v') { printf("vipera %s (abi %d.%d)\n", VIPERA_VERSION, VP_ABI_MAJOR, VP_ABI_MINOR); return 0; }
         else { usage(argv[0]); return 2; }
     }
 
@@ -183,7 +183,7 @@ int main(int argc, char **argv)
         char sd[PATH_MAX];
         self_dir(sd, sizeof sd);
         snprintf(g_cfg.data_dir, sizeof g_cfg.data_dir, "%s", dev);
-        snprintf(g_cfg.runner, sizeof g_cfg.runner, "%s/flippa-runner", sd);
+        snprintf(g_cfg.runner, sizeof g_cfg.runner, "%s/vipera-runner", sd);
         snprintf(g_cfg.http_web_dir, sizeof g_cfg.http_web_dir, "%s/../web", sd);
         snprintf(g_cfg.ctl_sock, sizeof g_cfg.ctl_sock, "%s/run/ctl.sock", dev);
         snprintf(g_cfg.ui_tty, sizeof g_cfg.ui_tty, "-");
@@ -192,15 +192,15 @@ int main(int argc, char **argv)
         g_cfg.ui_cols = 32;
         g_cfg.ui_rows = 12;
         char p[PATH_MAX];
-        snprintf(p, sizeof p, "%s/config/flippa.conf", dev);
+        snprintf(p, sizeof p, "%s/config/vipera.conf", dev);
         conf_load_file(c, p);
     } else {
-        conf_load_file(c, "/etc/flippa/flippa.conf");
+        conf_load_file(c, "/etc/vipera/vipera.conf");
         char p[PATH_MAX];
         conf_t *tmp = conf_new();
-        conf_load_file(tmp, "/etc/flippa/flippa.conf");
+        conf_load_file(tmp, "/etc/vipera/vipera.conf");
         const char *dd = conf_get(tmp, "core.data_dir", "/data");
-        snprintf(p, sizeof p, "%s/config/flippa.conf", dd);
+        snprintf(p, sizeof p, "%s/config/vipera.conf", dd);
         conf_free(tmp);
         conf_load_file(c, p);
     }
@@ -222,7 +222,7 @@ int main(int argc, char **argv)
     snprintf(corelog, sizeof corelog, "%s/logs/core.log", g_cfg.data_dir);
     log_init(corelog, 1024 * 1024, L_INFO);
     if (dev && g_cfg.ui_enabled && !freopen("/dev/null", "w", stderr)) return 1; /* keep the terminal for the UI */
-    LOGI("flippa %s starting (abi %d.%d), data=%s", FLIPPA_VERSION, FZ_ABI_MAJOR, FZ_ABI_MINOR, g_cfg.data_dir);
+    LOGI("vipera %s starting (abi %d.%d), data=%s", VIPERA_VERSION, VP_ABI_MAJOR, VP_ABI_MINOR, g_cfg.data_dir);
     check_safe_mode();
 
     /* signals via signalfd */
@@ -249,7 +249,7 @@ int main(int argc, char **argv)
             LOGW("autostart %s: %s", g_cfg.autostart, err);
     }
 
-    sd_notify_msg("READY=1\nSTATUS=flippa running");
+    sd_notify_msg("READY=1\nSTATUS=vipera running");
     const char *wd = getenv("WATCHDOG_USEC");
     double wd_interval = wd ? atof(wd) / 1e6 / 2 : 0, wd_last = 0;
     double started = now_s();

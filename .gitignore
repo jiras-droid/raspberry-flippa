@@ -1,6 +1,6 @@
 core/build/
 core/build-*/
-libfz/out/
+libvipera/out/
 image/work/
 image/out/
 *.o

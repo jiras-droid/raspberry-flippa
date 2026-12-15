@@ -1,0 +1,88 @@
+#!/bin/sh
+# vipera-recovery - fix a broken device without reflashing.
+#
+#   vipera-recovery status
+#   vipera-recovery safe-mode on|off   no module autostart (also: create
+#                                      vipera-safe.txt on the boot drive from Windows)
+#   vipera-recovery modules-reset      park /data/modules, restore factory modules
+#   vipera-recovery core-update FILE   install a new core tarball, keep the old one
+#   vipera-recovery core-rollback      go back to the previous core
+#   vipera-recovery core-factory       reinstall the core that shipped in the image
+#   vipera-recovery shell-rw           shell where changes to / are permanent
+#
+# Core changes are written to the read-only lower root; reboot afterwards.
+set -eu
+REC=/recovery
+LOWER=/media/root-ro
+TS=$(date +%Y%m%d-%H%M%S)
+
+need_root() { [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }; }
+lower_rw()  { if [ -d $LOWER/etc ]; then mount -o remount,rw $LOWER; ROOT=$LOWER; else mount -o remount,rw /; ROOT=; fi; }
+lower_ro()  { sync; if [ -d $LOWER/etc ]; then mount -o remount,ro $LOWER; else mount -o remount,ro / 2>/dev/null || true; fi; }
+rec_rw()    { mount -o remount,rw $REC; }
+rec_ro()    { sync; mount -o remount,ro $REC || true; }
+install_core() { # $1 = tarball
+	tar -tzf "$1" | grep -q '^usr/bin/vipera$' || { echo "not a vipera core tarball: $1" >&2; exit 1; }
+	lower_rw
+	tar -C "$ROOT/" -xzf "$1" usr/
+	lower_ro
+}
+save_current_core() { # -> $REC/core-prev.tar.gz
+	rec_rw
+	tar -C / -czf $REC/core-prev.tar.gz usr/bin/vipera usr/bin/viperactl usr/lib/vipera
+	rec_ro
+}
+
+cmd=${1:-status}
+case "$cmd" in
+status)
+	echo "core:      $(vipera --version 2>/dev/null || echo missing)"
+	echo "overlay:   $(grep -q overlayroot= /proc/cmdline && echo 'on (root is read-only)' || echo off)"
+	echo "safe mode: $( [ -e /data/config/SAFE_MODE ] || [ -e /boot/firmware/vipera-safe.txt ] || [ -e /boot/firmware/vipera-safe ] && echo on || echo off)"
+	echo "recovery:  $(ls $REC 2>/dev/null | tr '\n' ' ')"
+	df -h / /data $REC 2>/dev/null | sed 's/^/  /'
+	;;
+safe-mode)
+	need_root
+	case "${2:-}" in
+	on)  touch /data/config/SAFE_MODE; echo "safe mode on (applies at next core start)";;
+	off) rm -f /data/config/SAFE_MODE /data/config/.bootcount
+	     mount -o remount,rw /boot/firmware 2>/dev/null || true
+	     rm -f /boot/firmware/vipera-safe /boot/firmware/vipera-safe.txt
+	     echo "safe mode off";;
+	*) echo "usage: vipera-recovery safe-mode on|off" >&2; exit 2;;
+	esac;;
+modules-reset)
+	need_root
+	systemctl stop vipera || true
+	mv /data/modules "/data/modules.broken-$TS"
+	mkdir -p /data/modules
+	tar -C /data -xzf $REC/data-skel.tar.gz ./modules
+	chown -R "$(. /etc/vipera/image.env; echo "$VIPERA_USER")": /data/modules
+	systemctl start vipera
+	echo "modules reset; old ones are in /data/modules.broken-$TS";;
+core-update)
+	need_root
+	[ -f "${2:-}" ] || { echo "usage: vipera-recovery core-update vipera-core-*.tar.gz" >&2; exit 2; }
+	save_current_core
+	install_core "$2"
+	echo "core updated; previous core saved. Reboot now: sudo reboot";;
+core-rollback)
+	need_root
+	[ -f $REC/core-prev.tar.gz ] || { echo "no previous core saved" >&2; exit 1; }
+	install_core $REC/core-prev.tar.gz
+	echo "rolled back; reboot now: sudo reboot";;
+core-factory)
+	need_root
+	install_core $REC/core/vipera-core.tar.gz
+	echo "factory core reinstalled; reboot now: sudo reboot";;
+shell-rw)
+	need_root
+	if command -v overlayroot-chroot >/dev/null && [ -d $LOWER/etc ]; then
+		echo "Changes in this shell are PERMANENT (apt install, edits). 'exit' when done."
+		exec overlayroot-chroot
+	else
+		mount -o remount,rw /; echo "root is now read-write until reboot"; exec "${SHELL:-/bin/sh}"
+	fi;;
+*) sed -n '2,13p' "$0"; exit 2;;
+esac

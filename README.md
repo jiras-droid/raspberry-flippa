@@ -1,8 +1,8 @@
-# raspberry-flippa
+# vipera
 
 My own firmware for a DIY Flipper-style multi-tool on a **Raspberry Pi 4 Model B (1 GB)**.
 
-This repo is the **foundation only**: a minimal read-only Linux image, a core daemon written in C with a module manager, a HAL of stubs, a button/LCD menu with an optional HTTP mirror, a stable plugin ABI, a module library skeleton (`libfz`) and the build/deploy pipeline. **It contains no functional modules**: no RF, RFID, Wi-Fi, BadUSB or network tools. One empty `hello-stub` proves the plugin path end to end. Real modules get dropped in later without touching the core.
+This repo is the **foundation only**: a minimal read-only Linux image, a core daemon written in C with a module manager, a HAL of stubs, a button/LCD menu with an optional HTTP mirror, a stable plugin ABI, a module library skeleton (`libvipera`) and the build/deploy pipeline. **It contains no functional modules**: no RF, RFID, Wi-Fi, BadUSB or network tools. One empty `hello-stub` proves the plugin path end to end. Real modules get dropped in later without touching the core.
 
 The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Flipper clone.
 
@@ -10,12 +10,12 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 ┌──────────────── Raspberry Pi 4 ────────────────┐
 │ /boot/firmware   config.txt: SPI, I²C, UART, OTG │
 │ / (read-only, overlayroot)                       │
-│   systemd ─► flippa (core, C)                    │
+│   systemd ─► vipera (core, C)                    │
 │               ├ Module Manager ─ scans /data/modules
 │               ├ UI on tty1 (LCD/HDMI): snake boot anim, menu, Snake game
 │               ├ phone web app on :80 over the Pi's own hotspot
-│               ├ ctl socket (flippactl) + HTTP    │
-│               └ watchdog ─► flippa-runner ─► module.so (isolated process)
+│               ├ ctl socket (viperactl) + HTTP    │
+│               └ watchdog ─► vipera-runner ─► module.so (isolated process)
 │                                  └ HAL (stubs: GPIO SPI I²C UART display input USB power)
 │ /data (rw)   modules/ captures/ config/ logs/    │
 │ /recovery    factory core, previous core, factory modules
@@ -30,7 +30,7 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 | 2 | [Base OS image](docs/02-base-os-image.md) | why pi-gen, partitions, read-only root, building the `.img` |
 | 3 | [Core firmware daemon](docs/03-core-daemon.md) | why C, process model, HAL, UI, HTTP, watchdog/failure handling |
 | 4 | [Plugin ABI / module contract](docs/04-plugin-abi.md) | entry points, manifest schema, ownership, errors, loader, versioning |
-| 5 | [Module library skeleton](docs/05-module-library.md) | `libfz/` layout, `build.sh`, `index.toml`, `deploy.sh`, `new-module.sh` |
+| 5 | [Module library skeleton](docs/05-module-library.md) | `libvipera/` layout, `build.sh`, `index.toml`, `deploy.sh`, `new-module.sh` |
 | 6 | [Empty reference stub](docs/06-stub-module.md) | `hello-stub` |
 | 7 | [New-module checklist](docs/07-new-module-checklist.md) | the 10-step workflow for every module |
 | 8 | [Build, deploy, update, rollback](docs/08-build-deploy-update.md) | step by step, Windows-first |
@@ -45,25 +45,25 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 sudo apt install -y git make gcc gcc-aarch64-linux-gnu
 git clone https://github.com/jiras-droid/raspberry-flippa ~/raspberry-flippa && cd ~/raspberry-flippa
 make -C core test                      # build + integration tests on the PC
-nano image/flippa-image.conf           # set FIRST_USER_PASS and AP_PSK (+ SSH key, Wi-Fi)
+nano image/vipera-image.conf           # set FIRST_USER_PASS and AP_PSK (+ SSH key, Wi-Fi)
 ./image/build-image.sh                 # needs Docker Desktop; or use the "image" GitHub Action
 ```
 
-Flash `image/out/raspberry-flippa-*.img` with Raspberry Pi Imager ("Use custom"), boot, then either join the `flippa` Wi-Fi with your phone and open the link the build printed, or `ssh flippa@flippa.local` → `flippactl start hello-stub`.
+Flash `image/out/vipera-*.img` with Raspberry Pi Imager ("Use custom"), boot, then either join the `vipera` Wi-Fi with your phone and open the link the build printed, or `ssh vipera@vipera.local` → `viperactl start hello-stub`.
 
 Try it on your PC first, no Pi needed:
 ```bash
-make -C core && (cd libfz && ./build.sh --native)
-mkdir -p ~/fz/modules && cp -r libfz/out/hello-stub ~/fz/modules/
-core/build/flippa --dev ~/fz          # terminal UI; phone/web app at http://localhost:8080
+make -C core && (cd libvipera && ./build.sh --native)
+mkdir -p ~/fz/modules && cp -r libvipera/out/hello-stub ~/fz/modules/
+core/build/vipera --dev ~/fz          # terminal UI; phone/web app at http://localhost:8080
 ```
 
 ## Repo layout
 
 ```
-core/            C daemon: flippa, flippa-runner, flippactl, HAL stubs, ABI headers, tests
-  include/flippa/  module.h + hal.h  <- the plugin ABI
-libfz/           module library: modules/<category>/<name>/, build.sh, deploy.sh(.ps1), new-module.sh, index.toml
+core/            C daemon: vipera, vipera-runner, viperactl, HAL stubs, ABI headers, tests
+  include/vipera/  module.h + hal.h  <- the plugin ABI
+libvipera/           module library: modules/<category>/<name>/, build.sh, deploy.sh(.ps1), new-module.sh, index.toml
 image/           pi-gen stage, image config, build-image.sh, finalize-image.sh
 tools/           cross-build.sh + Dockerfile (Debian trixie aarch64 toolchain)
 docs/            the guide
@@ -74,7 +74,7 @@ docs/            the guide
 
 | Piece | State |
 |---|---|
-| Core daemon, runner, watchdog, module manager, UI, HTTP, flippactl | working; tested on x86 by CI and cross-compiled for aarch64 |
+| Core daemon, runner, watchdog, module manager, UI, HTTP, viperactl | working; tested on x86 by CI and cross-compiled for aarch64 |
 | Phone web app, snake boot animation, Snake game | working in `--dev` mode and a phone-sized browser |
 | Pi hotspot (NetworkManager AP + fallback) | scripted; needs a first test on real hardware |
 | HAL | interfaces only, every call returns `-ENOSYS` |

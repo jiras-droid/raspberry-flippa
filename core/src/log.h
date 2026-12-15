@@ -1,7 +1,7 @@
 /* log.h - core logging: stderr (-> journald) + /data/logs/core.log with
  * simple size-based rotation (core.log -> core.log.1). */
-#ifndef FLIPPA_LOG_H
-#define FLIPPA_LOG_H
+#ifndef VIPERA_LOG_H
+#define VIPERA_LOG_H
 #include <stddef.h>
 
 enum { L_DEBUG = 0, L_INFO, L_WARN, L_ERROR };

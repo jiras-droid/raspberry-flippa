@@ -1,13 +1,13 @@
-# 9. Backpack mode: control flippa from your phone
+# 9. Backpack mode: control vipera from your phone
 
 The device can live in a backpack with no screen or buttons. Your phone becomes the UI.
 
 ```
  ┌──────── backpack ────────┐            ┌──── phone ────┐
  │  Pi 4 + power bank       │  Wi-Fi     │  browser /    │
- │  hotspot "flippa"  ◄─────┼────────────┤  home-screen  │
+ │  hotspot "vipera"  ◄─────┼────────────┤  home-screen  │
  │  10.42.0.1 :80           │  WPA2      │  web app      │
- │  flippa core ─ HTTP API  │            │  modules/snake│
+ │  vipera core ─ HTTP API  │            │  modules/snake│
  └──────────────────────────┘            └───────────────┘
 ```
 
@@ -18,37 +18,37 @@ The image ships two Wi-Fi profiles in `/data/config/system-connections/`:
 | Profile | When | Phone opens |
 |---|---|---|
 | `WIFI_SSID` (optional: home Wi-Fi **or your phone's own hotspot**) | preferred whenever it is in range | `http://<pi-ip>` (see the device's *about / wifi* screen, or your phone's hotspot client list) |
-| `flippa-hotspot` (always) | fallback when no preferred network is found at boot | `http://10.42.0.1` or `http://flippa.lan` |
+| `vipera-hotspot` (always) | fallback when no preferred network is found at boot | `http://10.42.0.1` or `http://vipera.lan` |
 
-So in a backpack, away from home, the Pi boots, finds nothing it knows, and starts its own hotspot. When it's at home on your Wi-Fi, you reach it at its LAN IP (or `flippa.local` from Windows/iPhone).
+So in a backpack, away from home, the Pi boots, finds nothing it knows, and starts its own hotspot. When it's at home on your Wi-Fi, you reach it at its LAN IP (or `vipera.local` from Windows/iPhone).
 
 > **Tip:** if you put your phone's hotspot name/password in `WIFI_SSID`/`WIFI_PSK`, the Pi joins your phone instead, and the phone keeps mobile internet. The Pi's IP then shows in the phone's hotspot settings.
 
 ## Setup (once)
 
-1. In `image/flippa-image.conf` set:
+1. In `image/vipera-image.conf` set:
    ```bash
-   AP_SSID="flippa"
+   AP_SSID="vipera"
    AP_PSK="a-long-wifi-password"      # 8+ chars, required
    WEB_TOKEN=""                        # empty = random, printed after the build
    WPA_COUNTRY="CZ"                    # required for Wi-Fi to turn on
    ```
 2. Build and flash the image. The build ends with:
    ```
-   Phone: join Wi-Fi 'flippa', open  http://10.42.0.1/?token=3f9c...
+   Phone: join Wi-Fi 'vipera', open  http://10.42.0.1/?token=3f9c...
    ```
    (also saved as `image/out/<image>.img.phone.txt`).
-3. On the phone: join the **flippa** Wi-Fi. When Android says *"no internet"*, choose **stay connected**. Open the link above once: the token is saved in the browser, so later just `http://10.42.0.1` works.
+3. On the phone: join the **vipera** Wi-Fi. When Android says *"no internet"*, choose **stay connected**. Open the link above once: the token is saved in the browser, so later just `http://10.42.0.1` works.
 4. **Add to home screen** (Chrome menu → *Add to Home screen*; Safari → Share → *Add to Home Screen*). It then opens full-screen like an app.
 
-Already have a device on an older image? SSH in and add this to `/data/config/flippa.conf`, then `sudo systemctl restart flippa`:
+Already have a device on an older image? SSH in and add this to `/data/config/vipera.conf`, then `sudo systemctl restart vipera`:
 ```toml
 [http]
 bind = "0.0.0.0"
 port = 80
 token = "pick-a-secret"
 ```
-and create the hotspot once: `sudo nmcli con add type wifi ifname wlan0 con-name flippa-hotspot autoconnect yes connection.autoconnect-priority -10 ssid flippa mode ap 802-11-wireless.band bg ipv4.method shared wifi-sec.key-mgmt wpa-psk wifi-sec.psk "a-long-wifi-password"` (the profile is stored on `/data`, so it survives reboots).
+and create the hotspot once: `sudo nmcli con add type wifi ifname wlan0 con-name vipera-hotspot autoconnect yes connection.autoconnect-priority -10 ssid vipera mode ap 802-11-wireless.band bg ipv4.method shared wifi-sec.key-mgmt wpa-psk wifi-sec.psk "a-long-wifi-password"` (the profile is stored on `/data`, so it survives reboots).
 
 ## The phone app
 
@@ -56,20 +56,20 @@ and create the hotspot once: `sudo nmcli con add type wifi ifname wlan0 con-name
 |---|---|---|---|---|
 | ![](img/phone-boot.png) | ![](img/phone-modules.png) | ![](img/phone-details.png) | ![](img/phone-snake.png) | ![](img/phone-device.png) |
 
-Served by the core itself from `/usr/share/flippa/web/` (source: [`core/web/`](../core/web/)). No app store, no cloud.
+Served by the core itself from `/usr/share/vipera/web/` (source: [`core/web/`](../core/web/)). No app store, no cloud.
 
-- **Boot**: ASCII snake slithers across and reveals the FLIPPA logo while it connects.
+- **Boot**: ASCII snake slithers across and reveals the VIPERA logo while it connects.
 - **MODULES**: modules grouped by category, with filter chips, a live state icon, an ASCII progress bar, legal/radio tags, and big START/STOP buttons. Tap a card for details: status, hardware, caps, the last log lines, enable/disable.
 - **SNAKE**: full Snake game. Swipe on the board or use the d-pad. It speeds up as you eat, vibrates on eat/crash, and keeps your best score on the phone.
 - **DEVICE**: uptime, CPU temp, RAM, IPs, firmware version, safe-mode flag, *rescan* / *stop all*, a **remote d-pad** that presses the device's own buttons (useful when it does have a screen), and the access token.
 
-The app polls `GET /api/state.json` once a second. Every action is one `POST /api/...` call, the same command set as `flippactl` (see [section 3](03-core-daemon.md#http-mirror-optional)).
+The app polls `GET /api/state.json` once a second. Every action is one `POST /api/...` call, the same command set as `viperactl` (see [section 3](03-core-daemon.md#http-mirror-optional)).
 
 ## Security notes
 
-- The hotspot is WPA2 protected, and every `/api/` call needs the token (`X-Flippa-Token` header). The page itself and `/api/ping` are public.
+- The hotspot is WPA2 protected, and every `/api/` call needs the token (`X-Vipera-Token` header). The page itself and `/api/ping` are public.
 - HTTP is not encrypted. Anyone **on the same Wi-Fi** who can sniff traffic could read the token. On the Pi's own WPA2 hotspot that is only people who know the hotspot password. Avoid enabling `bind = "0.0.0.0"` on untrusted networks.
-- Change the token: edit `/data/config/flippa.conf`, then `sudo systemctl restart flippa`, and open `http://10.42.0.1/?token=NEW` on the phone.
+- Change the token: edit `/data/config/vipera.conf`, then `sudo systemctl restart vipera`, and open `http://10.42.0.1/?token=NEW` on the phone.
 
 ## Power for the backpack
 

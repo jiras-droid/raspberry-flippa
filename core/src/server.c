@@ -1,7 +1,7 @@
 /* server.c - control socket (always on) and optional tiny HTTP endpoint.
  * Both are served from the main poll loop, one short request per
  * connection, and both feed the same cmd_exec() so the HTTP API mirrors
- * exactly what the buttons and flippactl can do. */
+ * exactly what the buttons and viperactl can do. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -103,11 +103,11 @@ static void serve_ctl(int c)
 
 static const char INDEX_HTML[] =
     "<!doctype html><html><head><meta name=viewport content='width=device-width'>"
-    "<title>flippa</title><style>body{font-family:monospace;background:#111;color:#eee;margin:1em}"
+    "<title>vipera</title><style>body{font-family:monospace;background:#111;color:#eee;margin:1em}"
     "button{margin:2px;padding:6px 10px}pre{background:#222;padding:8px;overflow:auto}</style></head>"
-    "<body><h3>flippa</h3><div id=b></div><pre id=o></pre><pre id=s></pre><script>"
+    "<body><h3>vipera</h3><div id=b></div><pre id=o></pre><pre id=s></pre><script>"
     "const T=new URLSearchParams(location.search).get('token')||'';"
-    "const H={'X-Flippa-Token':T};"
+    "const H={'X-Vipera-Token':T};"
     "async function g(p,m){return (await fetch(p,{method:m||'GET',headers:H})).text()}"
     "async function act(a){o.textContent=await g('/api/'+a,'POST');load()}"
     "function add(l,a){const x=document.createElement('button');x.textContent=l;x.onclick=()=>act(a);b.append(x)}"
@@ -177,7 +177,7 @@ static void serve_http(int c)
     if (sscanf(req, "%7s %255s", method, path) != 2) { http_reply(c, 400, "text/plain", "bad\n", 4); return; }
 
     if (g_cfg.http_token[0] && !strncmp(path, "/api/", 5) && strncmp(path, "/api/ping", 9) != 0) {
-        const char *h = strcasestr(req, "\nX-Flippa-Token:");
+        const char *h = strcasestr(req, "\nX-Vipera-Token:");
         char tok[160] = "";
         if (h) sscanf(h + 16, " %159s", tok);
         if (strcmp(tok, g_cfg.http_token) != 0) { http_reply(c, 401, "text/plain", "token\n", 6); return; }

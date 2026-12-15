@@ -1,30 +1,30 @@
 # 4. Plugin ABI / module contract
 
-The contract is defined in two headers: [`core/include/flippa/module.h`](../core/include/flippa/module.h) and [`core/include/flippa/hal.h`](../core/include/flippa/hal.h). This page explains the rules. It contains no module implementation.
+The contract is defined in two headers: [`core/include/vipera/module.h`](../core/include/vipera/module.h) and [`core/include/vipera/hal.h`](../core/include/vipera/hal.h). This page explains the rules. It contains no module implementation.
 
 ## Entry points
 
-A module is `module.so` exporting **exactly one symbol**, `fz_module_get()`, which returns a static descriptor:
+A module is `module.so` exporting **exactly one symbol**, `vp_module_get()`, which returns a static descriptor:
 
 ```c
-typedef struct fz_module_desc {
+typedef struct vp_module_desc {
     uint32_t abi_major, abi_minor, struct_size;
     const char *name, *version;
-    int  (*init)(const fz_host_api_t *host, void **ctx);   // module_init
+    int  (*init)(const vp_host_api_t *host, void **ctx);   // module_init
     int  (*run)(void *ctx);                                 // module_run
     int  (*stop)(void *ctx);                                // module_stop
-    int  (*status)(void *ctx, fz_status_t *out);            // module_status
+    int  (*status)(void *ctx, vp_status_t *out);            // module_status
     void (*cleanup)(void *ctx);                             // module_cleanup
-} fz_module_desc_t;
+} vp_module_desc_t;
 
-FZ_MODULE_DEFINE("my-module", "0.1.0",
+VP_MODULE_DEFINE("my-module", "0.1.0",
                  module_init, module_run, module_stop, module_status, module_cleanup)
 ```
 
 | Entry | Thread | Must |
 |---|---|---|
 | `module_init` | main | allocate state, open/claim hardware, validate config. Return within `start_timeout_s` (10 s). Non-zero → `FAILED`, `cleanup` is not called. |
-| `module_run` | worker | do the work. Return `FZ_OK` when done, `FZ_ERR_STOPPED` after a stop, or a negative error. Long loops must poll `FZ_SHOULD_STOP()` and call `FZ_HEARTBEAT()`/`FZ_PROGRESS()` at least every `heartbeat_s`. |
+| `module_run` | worker | do the work. Return `VP_OK` when done, `VP_ERR_STOPPED` after a stop, or a negative error. Long loops must poll `VP_SHOULD_STOP()` and call `VP_HEARTBEAT()`/`VP_PROGRESS()` at least every `heartbeat_s`. |
 | `module_stop` | main (concurrent with run) | only *request* a stop (set an atomic flag, write to an eventfd). Never block, never free. |
 | `module_status` | main (concurrent with run, ~4×/s) | fill `progress` (0–100 or -1) and a ≤63-char `text`. Thread-safe, non-blocking. |
 | `module_cleanup` | main, after run returned | release everything `init` acquired. |
@@ -37,8 +37,8 @@ Why one symbol rather than five `dlsym` lookups: the descriptor carries `abi_maj
 [module]
 name = "hello-stub"        # required, [a-z][a-z0-9-]*, equals folder name and descriptor name
 version = "0.1.0"          # required, semver
-abi = 1                    # required, FZ_ABI_MAJOR it was built against
-category = "system"        # folder under libfz/modules/
+abi = 1                    # required, VP_ABI_MAJOR it was built against
+category = "system"        # folder under libvipera/modules/
 description = "..."        # one line, shown in the UI and index
 entry = "module.so"        # file to dlopen (default module.so)
 author = ""
@@ -75,9 +75,9 @@ The Module Manager refuses to start a module whose `abi` differs from the core's
 
 1. **Declare** every bus and GPIO line in `[hardware]` and the matching cap in `[permissions].caps`.
 2. The core refuses to start a module if any declared bus/GPIO is held by a running module (`ERR spi0.1 is owned by …`). This holds even when `max_active > 1`.
-3. The HAL returns `FZ_ERR_PERM` for a bus whose cap you did not declare.
+3. The HAL returns `VP_ERR_PERM` for a bus whose cap you did not declare.
 4. Handles belong to the module process and are released when it exits, but close them in `module_cleanup` anyway.
-5. Write files only under `host->path(FZ_PATH_CAPTURES)` (`/data/captures/<name>/`). Read config with `host->config_get()`.
+5. Write files only under `host->path(VP_PATH_CAPTURES)` (`/data/captures/<name>/`). Read config with `host->config_get()`.
 6. `spi0.0` is normally the LCD. Put module devices on `spi0.1` or `spi1.x`.
 7. The display and input belong to the core UI unless a module acquires them via the HAL (`display` / `input` caps). The UI is then paused (to be implemented with the display HAL).
 
@@ -87,33 +87,33 @@ The Module Manager refuses to start a module whose `abi` differs from the core's
 
 | Macro | Value | Meaning |
 |---|---|---|
-| `FZ_OK` | 0 | success |
-| `FZ_ERR_GENERIC` | `-EIO` | unspecified failure |
-| `FZ_ERR_NOSYS` | `-ENOSYS` | HAL feature not implemented yet |
-| `FZ_ERR_PERM` | `-EPERM` | cap not declared in manifest |
-| `FZ_ERR_BUSY` | `-EBUSY` | resource owned by someone else |
-| `FZ_ERR_NODEV` | `-ENODEV` | hardware not attached |
-| `FZ_ERR_INVAL` | `-EINVAL` | bad argument/config |
-| `FZ_ERR_TIMEOUT` | `-ETIMEDOUT` | device timeout |
-| `FZ_ERR_NOMEM` | `-ENOMEM` | out of memory |
-| `FZ_ERR_STOPPED` | `-ECANCELED` | `run` returned because of a stop (counted as success) |
+| `VP_OK` | 0 | success |
+| `VP_ERR_GENERIC` | `-EIO` | unspecified failure |
+| `VP_ERR_NOSYS` | `-ENOSYS` | HAL feature not implemented yet |
+| `VP_ERR_PERM` | `-EPERM` | cap not declared in manifest |
+| `VP_ERR_BUSY` | `-EBUSY` | resource owned by someone else |
+| `VP_ERR_NODEV` | `-ENODEV` | hardware not attached |
+| `VP_ERR_INVAL` | `-EINVAL` | bad argument/config |
+| `VP_ERR_TIMEOUT` | `-ETIMEDOUT` | device timeout |
+| `VP_ERR_NOMEM` | `-ENOMEM` | out of memory |
+| `VP_ERR_STOPPED` | `-ECANCELED` | `run` returned because of a stop (counted as success) |
 
 UI states: `IDLE → STARTING → RUNNING → STOPPING → EXITED_OK | FAILED | CRASHED | TIMEOUT`, plus `DISABLED`.
 
 ## Logging and progress
 
 ```c
-FZ_LOGD/I/W/E("fmt %d", x);     // -> /data/logs/modules/<name>.log + UI detail view
-FZ_PROGRESS(40, "scanning");     // percent (or -1) + short text; also a heartbeat
-FZ_HEARTBEAT();                  // "still alive" only
-if (FZ_SHOULD_STOP()) ...        // poll in every loop
+VP_LOGD/I/W/E("fmt %d", x);     // -> /data/logs/modules/<name>.log + UI detail view
+VP_PROGRESS(40, "scanning");     // percent (or -1) + short text; also a heartbeat
+VP_HEARTBEAT();                  // "still alive" only
+if (VP_SHOULD_STOP()) ...        // poll in every loop
 ```
 
 Under the hood the runner sends one line per event over a pipe (`LOG`, `PROG`, `STAT`, `HB`, `STATE`, `EXIT`; see `core/src/ipc.h`). The core turns those into UI state. Keep log lines short (they are truncated to ~400 chars) and don't log in tight loops.
 
 ## Loader strategy
 
-**Default: isolated child process** (`flippa-runner` per module, `dlopen` inside it). Already implemented.
+**Default: isolated child process** (`vipera-runner` per module, `dlopen` inside it). Already implemented.
 
 | | In-process `dlopen` | Child process + `dlopen` (default) |
 |---|---|---|
@@ -128,9 +128,9 @@ When to switch: in-process only makes sense for tiny, trusted, latency-critical 
 
 ## ABI versioning rules
 
-1. `FZ_ABI_MAJOR` (currently **1**) changes only for breaking changes: reordering/removing fields, changing signatures or semantics. The core refuses modules with a different major; rebuild them.
-2. `FZ_ABI_MINOR` (currently **0**) increments when fields are **appended** to the end of `fz_host_api_t` or `fz_hal_api_t`. Old modules never read the new fields, so they keep working.
+1. `VP_ABI_MAJOR` (currently **1**) changes only for breaking changes: reordering/removing fields, changing signatures or semantics. The core refuses modules with a different major; rebuild them.
+2. `VP_ABI_MINOR` (currently **0**) increments when fields are **appended** to the end of `vp_host_api_t` or `vp_hal_api_t`. Old modules never read the new fields, so they keep working.
 3. A module that wants a newer field checks first: `if (host->abi_minor >= 2) host->new_thing();` (or compare `struct_size`). The runner warns when a module was built against a newer minor than the core.
 4. Never reorder, remove, or change the type of an existing field within a major.
 5. Manifests may gain new optional keys at any time. Unknown keys are ignored, so old manifests stay valid.
-6. Each module is built against the headers in `core/include`. The core version is in `flippa --version`, and `min_core` in the manifest documents the oldest core a module needs.
+6. Each module is built against the headers in `core/include`. The core version is in `vipera --version`, and `min_core` in the manifest documents the oldest core a module needs.

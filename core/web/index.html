@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
-<title>flippa</title>
+<title>vipera</title>
 <style>
 :root{
   --bg:#070a07; --panel:#0d130e; --line:#1d2a1f; --fg:#c9f5d2; --dim:#5d7a63;
@@ -116,7 +116,7 @@ input{font:inherit;background:#050805;border:1px solid var(--line);color:var(--f
 <div id="boot"><pre id="bootArt"></pre><div class="msg" id="bootMsg">booting</div><div class="skip">tap to skip</div></div>
 
 <header>
-  <div class="logo">FLIPPA<small id="ver"></small></div>
+  <div class="logo">VIPERA<small id="ver"></small></div>
   <div class="pill"><span id="temp"></span><span id="act"></span><span class="dot" id="conn"></span></div>
 </header>
 
@@ -149,7 +149,7 @@ input{font:inherit;background:#050805;border:1px solid var(--line);color:var(--f
       </div>
     </div>
     <div class="box"><h3>ACCESS TOKEN</h3>
-      <input id="tok" type="password" placeholder="http.token from flippa.conf" autocomplete="off">
+      <input id="tok" type="password" placeholder="http.token from vipera.conf" autocomplete="off">
       <div class="row"><button class="go" onclick="saveTok()">SAVE</button></div>
     </div>
   </section>
@@ -181,17 +181,17 @@ input{font:inherit;background:#050805;border:1px solid var(--line);color:var(--f
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-let TOKEN = localStorage.getItem("flippa.token") || "";
+let TOKEN = localStorage.getItem("vipera.token") || "";
 { /* http://10.42.0.1/?token=XYZ saves the token once, then hides it from the URL */
   const qt = new URLSearchParams(location.search).get("token");
-  if (qt) { TOKEN = qt; localStorage.setItem("flippa.token", qt); history.replaceState(null, "", location.pathname + location.hash); }
+  if (qt) { TOKEN = qt; localStorage.setItem("vipera.token", qt); history.replaceState(null, "", location.pathname + location.hash); }
 }
 let S = null, CAT = "all", OPEN = null, online = false;
 const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 
 /* ------------------------------------------------ api */
 async function api(path, method) {
-  const r = await fetch("/api/" + path, { method: method || "GET", headers: { "X-Flippa-Token": TOKEN }, cache: "no-store" });
+  const r = await fetch("/api/" + path, { method: method || "GET", headers: { "X-Vipera-Token": TOKEN }, cache: "no-store" });
   if (r.status === 401) { showTab("dev"); toast("wrong or missing access token", true); throw new Error("401"); }
   const t = await r.text();
   if (!r.ok) throw new Error(t.replace(/^ERR\s*/, "").trim() || r.status);
@@ -202,7 +202,7 @@ async function act(cmd, okMsg) {
   catch (e) { if (e.message !== "401") toast(e.message, true); buzz([30, 40, 30]); }
 }
 const key = k => act("key/" + k, "key " + k);
-function saveTok() { TOKEN = $("tok").value.trim(); localStorage.setItem("flippa.token", TOKEN); toast("token saved"); poll(); }
+function saveTok() { TOKEN = $("tok").value.trim(); localStorage.setItem("vipera.token", TOKEN); toast("token saved"); poll(); }
 
 let toastT;
 function toast(msg, err) {
@@ -227,7 +227,7 @@ function renderMods() {
   $("chips").innerHTML = ["all", ...cats].map(c => `<button class="chip ${c === CAT ? "on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
   const list = S.modules.filter(m => CAT === "all" || m.category === CAT);
   if (!list.length) {
-    $("mods").innerHTML = `<div class="empty">no modules installed yet\n\nbuild one in libfz/ and run\n./deploy.sh &lt;name&gt;</div>`;
+    $("mods").innerHTML = `<div class="empty">no modules installed yet\n\nbuild one in libvipera/ and run\n./deploy.sh &lt;name&gt;</div>`;
     return;
   }
   let html = "", last = null;
@@ -330,14 +330,14 @@ $("tok").value = TOKEN;
 
 /* ------------------------------------------------ boot animation */
 const LOGO = [
-  " ___ _    ___ ___ ___  _  ",
-  "| __| |  |_ _| _ \\ _ \\/_\\ ",
-  "| _|| |__ | ||  _/  _/ _ \\",
-  "|_| |____|___|_| |_|/_/ \\_\\"];
+  "__   _____ ___ ___ ___    _   ",
+  "\\ \\ / /_ _| _ \\ __| _ \\  /_\\  ",
+  " \\ V / | ||  _/ _||   / / _ \\ ",
+  "  \\_/ |___|_| |___|_|_\\/_/ \\_\\"];
 function bootFrame(f, W) {
   const H = 9, lane = 6, len = 8, head = Math.floor(f * (W + len + 4) / 26) - 2;
   const g = Array.from({ length: H }, () => Array(W).fill(" "));
-  const lx = Math.floor((W - LOGO[3].length) / 2);
+  const lx = Math.floor((W - LOGO[0].length) / 2);
   LOGO.forEach((r, y) => [...r].forEach((ch, x) => { if (lx + x < head) g[y + 1][lx + x] = ch; }));
   const yy = x => lane + Math.round(Math.sin(x * 0.55));
   if (head < W - 2) g[yy(W - 2)][W - 2] = "*";
@@ -359,7 +359,7 @@ function bootFrame(f, W) {
 
 /* ------------------------------------------------ snake */
 const GW = 17, GH = 19;
-let sn, dir, ndir, food, score, best = +localStorage.getItem("flippa.snake") || 0, timer = null, dead = true;
+let sn, dir, ndir, food, score, best = +localStorage.getItem("vipera.snake") || 0, timer = null, dead = true;
 $("hs").textContent = best;
 function newGame() {
   sn = [{ x: 5, y: 9 }, { x: 4, y: 9 }, { x: 3, y: 9 }]; dir = ndir = { x: 1, y: 0 }; score = 0; dead = false;
@@ -375,7 +375,7 @@ function step() {
   const body = eat ? sn : sn.slice(0, -1);
   if (h.x < 0 || h.y < 0 || h.x >= GW || h.y >= GH || body.some(p => p.x === h.x && p.y === h.y)) {
     dead = true; clearInterval(timer); timer = null; buzz([60, 40, 120]);
-    if (score > best) { best = score; localStorage.setItem("flippa.snake", best); $("hs").textContent = best; }
+    if (score > best) { best = score; localStorage.setItem("vipera.snake", best); $("hs").textContent = best; }
     $("sBtn").textContent = "AGAIN"; drawBoard(true); return;
   }
   sn.unshift(h);

@@ -1,5 +1,5 @@
-#ifndef FLIPPA_SERVER_H
-#define FLIPPA_SERVER_H
+#ifndef VIPERA_SERVER_H
+#define VIPERA_SERVER_H
 #include <poll.h>
 int  server_init(void);
 void server_shutdown(void);

@@ -1,15 +1,15 @@
 /* core.h - shared core configuration and small helpers. */
-#ifndef FLIPPA_CORE_H
-#define FLIPPA_CORE_H
+#ifndef VIPERA_CORE_H
+#define VIPERA_CORE_H
 #include <stddef.h>
 
-#define FLIPPA_VERSION "0.1.0"
+#define VIPERA_VERSION "0.1.0"
 
 typedef struct {
     char data_dir[256];      /* /data                                  */
     char modules_dir[300];   /* /data/modules                          */
-    char runner[300];        /* /usr/lib/flippa/flippa-runner          */
-    char ctl_sock[300];      /* /run/flippa/ctl.sock                   */
+    char runner[300];        /* /usr/lib/vipera/vipera-runner          */
+    char ctl_sock[300];      /* /run/vipera/ctl.sock                   */
     char autostart[64];      /* module started at boot, "" = none      */
     int  max_active;         /* "one active module at a time" = 1      */
     int  start_timeout_s;    /* init() must finish within this         */

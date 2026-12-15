@@ -1,4 +1,4 @@
-/* ipc.h - line protocol from flippa-runner (child) to the core (parent).
+/* ipc.h - line protocol from vipera-runner (child) to the core (parent).
  * One message per line, each written with a single write() so lines from
  * different threads never interleave (lines are < PIPE_BUF).
  *
@@ -9,17 +9,17 @@
  *   LOG <level> <text>        log line from the module
  *   EXIT <rc>                 run()/cleanup finished with this result
  */
-#ifndef FLIPPA_IPC_H
-#define FLIPPA_IPC_H
-#define FZ_IPC_LINE_MAX 512
-#define FZ_ENV_STATUS_FD "FLIPPA_STATUS_FD"
-#define FZ_ENV_NAME      "FLIPPA_MODULE_NAME"
-#define FZ_ENV_CAPS      "FLIPPA_CAPS"
-#define FZ_ENV_DATA      "FLIPPA_DATA_DIR"
+#ifndef VIPERA_IPC_H
+#define VIPERA_IPC_H
+#define VP_IPC_LINE_MAX 512
+#define VP_ENV_STATUS_FD "VIPERA_STATUS_FD"
+#define VP_ENV_NAME      "VIPERA_MODULE_NAME"
+#define VP_ENV_CAPS      "VIPERA_CAPS"
+#define VP_ENV_DATA      "VIPERA_DATA_DIR"
 
 /* runner exit codes */
-#define FZ_RUNNER_OK        0
-#define FZ_RUNNER_FAILED    2
-#define FZ_RUNNER_ABI       3
-#define FZ_RUNNER_LOAD      4
+#define VP_RUNNER_OK        0
+#define VP_RUNNER_FAILED    2
+#define VP_RUNNER_ABI       3
+#define VP_RUNNER_LOAD      4
 #endif

@@ -1,0 +1,14 @@
+[Unit]
+Description=vipera first boot: grow /data, create layout, persist device identity
+ConditionPathExists=!/data/.vipera-firstboot-done
+RequiresMountsFor=/data
+After=local-fs.target regenerate_ssh_host_keys.service
+Before=vipera.service ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/vipera-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

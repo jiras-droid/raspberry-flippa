@@ -39,8 +39,8 @@ module_t *mm_find(const char *name)
 
 static int is_active(const module_t *m)
 {
-    return m->state == FZ_STATE_STARTING || m->state == FZ_STATE_RUNNING ||
-           m->state == FZ_STATE_STOPPING;
+    return m->state == VP_STATE_STARTING || m->state == VP_STATE_RUNNING ||
+           m->state == VP_STATE_STOPPING;
 }
 
 int mm_active_count(void)
@@ -50,14 +50,14 @@ int mm_active_count(void)
     return n;
 }
 
-const char *mm_state_name(fz_state_t s)
+const char *mm_state_name(vp_state_t s)
 {
     static const char *n[] = { "IDLE", "STARTING", "RUNNING", "STOPPING", "EXITED_OK",
                                "FAILED", "CRASHED", "TIMEOUT", "DISABLED" };
     return ((unsigned)s < sizeof n / sizeof n[0]) ? n[s] : "?";
 }
 
-const char *mm_state_short(fz_state_t s)
+const char *mm_state_short(vp_state_t s)
 {
     static const char *n[] = { "IDLE", "START", "RUN", "STOP", "OK",
                                "FAIL", "CRASH", "T/O", "OFF" };
@@ -85,7 +85,7 @@ static void index_write(void)
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "# Device module index - rewritten by flippa on every rescan.\n"
+    fprintf(f, "# Device module index - rewritten by vipera on every rescan.\n"
                "# You may edit 'enabled' and 'order'; other fields are informational.\n\n");
     for (int i = 0; i < g_n; i++) {
         module_t *m = &g_mods[i];
@@ -103,8 +103,8 @@ int mm_set_enabled(const char *name, int enabled)
     module_t *m = mm_find(name);
     if (!m) return -ENOENT;
     m->enabled = enabled;
-    if (!enabled && !is_active(m)) m->state = FZ_STATE_DISABLED;
-    else if (enabled && m->state == FZ_STATE_DISABLED) { m->state = FZ_STATE_IDLE; m->crashes = 0; }
+    if (!enabled && !is_active(m)) m->state = VP_STATE_DISABLED;
+    else if (enabled && m->state == VP_STATE_DISABLED) { m->state = VP_STATE_IDLE; m->crashes = 0; }
     index_write();
     changed();
     return 0;
@@ -126,7 +126,7 @@ static int load_manifest(module_t *m, const char *dir)
     snprintf(m->version, sizeof m->version, "%s", conf_get(c, "module.version", "0.0.0"));
     snprintf(m->category, sizeof m->category, "%s", conf_get(c, "module.category", "misc"));
     snprintf(m->description, sizeof m->description, "%s", conf_get(c, "module.description", ""));
-    m->abi = (int)conf_get_int(c, "module.abi", FZ_ABI_MAJOR);
+    m->abi = (int)conf_get_int(c, "module.abi", VP_ABI_MAJOR);
     snprintf(m->so_path, sizeof m->so_path, "%s/%s", dir, conf_get(c, "module.entry", "module.so"));
     snprintf(m->hw, sizeof m->hw, "%s", conf_get(c, "hardware.required", ""));
     snprintf(m->buses, sizeof m->buses, "%s", conf_get(c, "hardware.buses", ""));
@@ -141,10 +141,10 @@ static int load_manifest(module_t *m, const char *dir)
 
     m->valid = 1;
     struct stat st;
-    if (m->abi != FZ_ABI_MAJOR) {
+    if (m->abi != VP_ABI_MAJOR) {
         m->valid = 0;
         snprintf(m->invalid_reason, sizeof m->invalid_reason,
-                 "ABI %d != core %d", m->abi, FZ_ABI_MAJOR);
+                 "ABI %d != core %d", m->abi, VP_ABI_MAJOR);
     } else if (stat(m->so_path, &st) != 0) {
         m->valid = 0;
         snprintf(m->invalid_reason, sizeof m->invalid_reason, "missing %s",
@@ -199,8 +199,8 @@ int mm_rescan(void)
             m->log_head = old->log_head; m->log_n = old->log_n;
             snprintf(m->status_text, sizeof m->status_text, "%s", old->status_text);
         }
-        if (!m->enabled && !is_active(m)) m->state = FZ_STATE_DISABLED;
-        else if (m->enabled && m->state == FZ_STATE_DISABLED) m->state = FZ_STATE_IDLE;
+        if (!m->enabled && !is_active(m)) m->state = VP_STATE_DISABLED;
+        else if (m->enabled && m->state == VP_STATE_DISABLED) m->state = VP_STATE_IDLE;
         nn++;
     }
     if (d) closedir(d);
@@ -295,11 +295,11 @@ int mm_start(const char *name, char *err, size_t errlen)
             rl.rlim_cur = rl.rlim_max = (rlim_t)g_cfg.module_mem_mb * 1024 * 1024;
             setrlimit(RLIMIT_AS, &rl);
         }
-        setenv(FZ_ENV_STATUS_FD, "3", 1);
-        setenv(FZ_ENV_NAME, m->name, 1);
-        setenv(FZ_ENV_CAPS, m->caps, 1);
-        setenv(FZ_ENV_DATA, g_cfg.data_dir, 1);
-        execl(g_cfg.runner, "flippa-runner", m->so_path, (char *)NULL);
+        setenv(VP_ENV_STATUS_FD, "3", 1);
+        setenv(VP_ENV_NAME, m->name, 1);
+        setenv(VP_ENV_CAPS, m->caps, 1);
+        setenv(VP_ENV_DATA, g_cfg.data_dir, 1);
+        execl(g_cfg.runner, "vipera-runner", m->so_path, (char *)NULL);
         _exit(127);
     }
     setpgid(pid, pid);
@@ -308,7 +308,7 @@ int mm_start(const char *name, char *err, size_t errlen)
     m->pid = pid;
     m->fd = p[0];
     m->rlen = 0;
-    m->state = FZ_STATE_STARTING;
+    m->state = VP_STATE_STARTING;
     m->progress = -1;
     m->status_text[0] = 0;
     m->kill_reason = 0;
@@ -325,9 +325,9 @@ int mm_stop(const char *name)
     for (int i = 0; i < g_n; i++) {
         module_t *m = &g_mods[i];
         if (name && strcmp(m->name, name) != 0) continue;
-        if (m->state == FZ_STATE_STARTING || m->state == FZ_STATE_RUNNING) {
+        if (m->state == VP_STATE_STARTING || m->state == VP_STATE_RUNNING) {
             kill(m->pid, SIGTERM);              /* runner calls module_stop() */
-            m->state = FZ_STATE_STOPPING;
+            m->state = VP_STATE_STOPPING;
             m->t_stop_req = now_s();
             mod_log(m, 1, "stop requested");
             n++;
@@ -341,9 +341,9 @@ static void handle_line(module_t *m, char *line)
     m->t_last_hb = now_s();
     if (!strcmp(line, "HB")) return;
     if (!strncmp(line, "STATE ", 6)) {
-        if (!strcmp(line + 6, "RUNNING") && m->state == FZ_STATE_STARTING) m->state = FZ_STATE_RUNNING;
-        else if (!strcmp(line + 6, "STOPPING") && m->state != FZ_STATE_STOPPING) {
-            m->state = FZ_STATE_STOPPING;
+        if (!strcmp(line + 6, "RUNNING") && m->state == VP_STATE_STARTING) m->state = VP_STATE_RUNNING;
+        else if (!strcmp(line + 6, "STOPPING") && m->state != VP_STATE_STOPPING) {
+            m->state = VP_STATE_STOPPING;
             m->t_stop_req = now_s();
         }
         changed();
@@ -397,38 +397,38 @@ static void finish(module_t *m, int wstatus)
     if (m->fd >= 0) { drain(m); close(m->fd); m->fd = -1; }
     char msg[128];
     if (m->kill_reason == 1) {
-        m->state = FZ_STATE_TIMEOUT;
+        m->state = VP_STATE_TIMEOUT;
         snprintf(msg, sizeof msg, "killed by watchdog");
     } else if (m->kill_reason == 2) {
-        m->state = FZ_STATE_TIMEOUT;
+        m->state = VP_STATE_TIMEOUT;
         snprintf(msg, sizeof msg, "did not stop within %ds, killed", g_cfg.stop_grace_s);
     } else if (WIFSIGNALED(wstatus)) {
-        m->state = FZ_STATE_CRASHED;
+        m->state = VP_STATE_CRASHED;
         snprintf(msg, sizeof msg, "crashed: %s", strsignal(WTERMSIG(wstatus)));
-    } else if (WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == FZ_RUNNER_OK) {
-        m->state = FZ_STATE_EXITED_OK;
+    } else if (WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == VP_RUNNER_OK) {
+        m->state = VP_STATE_EXITED_OK;
         snprintf(msg, sizeof msg, "exited OK");
     } else {
-        m->state = FZ_STATE_FAILED;
+        m->state = VP_STATE_FAILED;
         snprintf(msg, sizeof msg, "failed: exit %d, rc %d",
                  WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1, m->exit_rc);
     }
     /* clean up anything the module forked */
     kill(-m->pid, SIGKILL);
     m->pid = 0;
-    mod_log(m, m->state == FZ_STATE_EXITED_OK ? 1 : 3, msg);
+    mod_log(m, m->state == VP_STATE_EXITED_OK ? 1 : 3, msg);
     LOGI("%s: %s", m->name, msg);
 
-    if (m->state == FZ_STATE_CRASHED || m->state == FZ_STATE_TIMEOUT) {
+    if (m->state == VP_STATE_CRASHED || m->state == VP_STATE_TIMEOUT) {
         m->crashes++;
         if (g_cfg.quarantine_after > 0 && m->crashes >= g_cfg.quarantine_after) {
             LOGW("%s quarantined after %d crashes/timeouts", m->name, m->crashes);
-            mod_log(m, 2, "quarantined (disabled). 'flippactl enable' to retry");
+            mod_log(m, 2, "quarantined (disabled). 'viperactl enable' to retry");
             m->enabled = 0;
-            m->state = FZ_STATE_DISABLED;
+            m->state = VP_STATE_DISABLED;
             index_write();
         }
-    } else if (m->state == FZ_STATE_EXITED_OK) {
+    } else if (m->state == VP_STATE_EXITED_OK) {
         m->crashes = 0;
     }
     changed();
@@ -449,20 +449,20 @@ void mm_tick(void)
     for (int i = 0; i < g_n; i++) {
         module_t *m = &g_mods[i];
         if (!m->pid || m->kill_reason) continue;
-        if (m->state == FZ_STATE_STARTING && t - m->t_start > g_cfg.start_timeout_s) {
+        if (m->state == VP_STATE_STARTING && t - m->t_start > g_cfg.start_timeout_s) {
             mod_log(m, 3, "init timeout");
             m->kill_reason = 1;
             kill(-m->pid, SIGKILL);
-        } else if (m->state == FZ_STATE_RUNNING && m->heartbeat_s > 0 &&
+        } else if (m->state == VP_STATE_RUNNING && m->heartbeat_s > 0 &&
                    t - m->t_last_hb > m->heartbeat_s) {
             mod_log(m, 3, "heartbeat lost (hang?)");
             m->kill_reason = 1;
             kill(-m->pid, SIGKILL);
-        } else if (m->state == FZ_STATE_RUNNING && m->timeout_s > 0 &&
+        } else if (m->state == VP_STATE_RUNNING && m->timeout_s > 0 &&
                    t - m->t_start > m->timeout_s) {
             mod_log(m, 2, "run timeout reached, stopping");
             mm_stop(m->name);
-        } else if (m->state == FZ_STATE_STOPPING && t - m->t_stop_req > g_cfg.stop_grace_s) {
+        } else if (m->state == VP_STATE_STOPPING && t - m->t_stop_req > g_cfg.stop_grace_s) {
             m->kill_reason = 2;
             kill(-m->pid, SIGKILL);
         }

@@ -1,12 +1,12 @@
-/* flippa-runner - executes ONE module in an isolated process.
+/* vipera-runner - executes ONE module in an isolated process.
  *
  * The core forks + execs this binary for every module start. It dlopen()s
  * module.so, checks the ABI, calls init -> run (worker thread) -> cleanup,
  * and reports over the status pipe (see ipc.h). If the module segfaults or
  * hangs, only this process dies; the core's watchdog handles the rest.
  *
- *   usage: flippa-runner <path/to/module.so>
- *   env:   FLIPPA_STATUS_FD, FLIPPA_MODULE_NAME, FLIPPA_CAPS, FLIPPA_DATA_DIR
+ *   usage: vipera-runner <path/to/module.so>
+ *   env:   VIPERA_STATUS_FD, VIPERA_MODULE_NAME, VIPERA_CAPS, VIPERA_DATA_DIR
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -22,7 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "flippa/module.h"
+#include "vipera/module.h"
 #include "hal/hal_internal.h"
 #include "conf.h"
 #include "ipc.h"
@@ -30,7 +30,7 @@
 static int g_fd = 2;
 static atomic_int g_stop, g_done;
 static int g_run_rc;
-static const fz_module_desc_t *g_desc;
+static const vp_module_desc_t *g_desc;
 static void *g_ctx;
 static char g_name[64], g_data[256];
 static char g_paths[4][384];
@@ -39,7 +39,7 @@ static pthread_mutex_t g_conf_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void emit(const char *fmt, ...)
 {
-    char buf[FZ_IPC_LINE_MAX];
+    char buf[VP_IPC_LINE_MAX];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof buf - 1, fmt, ap);
@@ -53,7 +53,7 @@ static void emit(const char *fmt, ...)
 }
 
 /* ---- host API given to the module ------------------------------------ */
-static void h_log(fz_log_level_t lvl, const char *fmt, ...)
+static void h_log(vp_log_level_t lvl, const char *fmt, ...)
 {
     char msg[400];
     va_list ap;
@@ -65,7 +65,7 @@ static void h_log(fz_log_level_t lvl, const char *fmt, ...)
 static void h_progress(int pct, const char *msg) { emit("PROG %d %s", pct, msg ? msg : ""); }
 static void h_heartbeat(void) { emit("HB"); }
 static int  h_should_stop(void) { return atomic_load(&g_stop); }
-static const char *h_path(fz_path_t w) { return ((unsigned)w < 4) ? g_paths[w] : ""; }
+static const char *h_path(vp_path_t w) { return ((unsigned)w < 4) ? g_paths[w] : ""; }
 static const char *h_config_get(const char *key, const char *def)
 {
     pthread_mutex_lock(&g_conf_lock);
@@ -80,9 +80,9 @@ static const char *h_config_get(const char *key, const char *def)
     return v;
 }
 
-static fz_host_api_t g_host = {
-    .abi_major = FZ_ABI_MAJOR, .abi_minor = FZ_ABI_MINOR,
-    .struct_size = sizeof(fz_host_api_t),
+static vp_host_api_t g_host = {
+    .abi_major = VP_ABI_MAJOR, .abi_minor = VP_ABI_MINOR,
+    .struct_size = sizeof(vp_host_api_t),
     .log = h_log, .progress = h_progress, .heartbeat = h_heartbeat,
     .should_stop = h_should_stop, .path = h_path, .config_get = h_config_get,
 };
@@ -118,18 +118,18 @@ static void mkdir_p(const char *path)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2) { fprintf(stderr, "usage: %s module.so\n", argv[0]); return FZ_RUNNER_LOAD; }
+    if (argc < 2) { fprintf(stderr, "usage: %s module.so\n", argv[0]); return VP_RUNNER_LOAD; }
     const char *e;
-    if ((e = getenv(FZ_ENV_STATUS_FD))) g_fd = atoi(e);
-    snprintf(g_name, sizeof g_name, "%s", (e = getenv(FZ_ENV_NAME)) ? e : "unknown");
-    snprintf(g_data, sizeof g_data, "%s", (e = getenv(FZ_ENV_DATA)) ? e : "/data");
-    g_host.hal = hal_build(hal_caps_parse(getenv(FZ_ENV_CAPS)));
+    if ((e = getenv(VP_ENV_STATUS_FD))) g_fd = atoi(e);
+    snprintf(g_name, sizeof g_name, "%s", (e = getenv(VP_ENV_NAME)) ? e : "unknown");
+    snprintf(g_data, sizeof g_data, "%s", (e = getenv(VP_ENV_DATA)) ? e : "/data");
+    g_host.hal = hal_build(hal_caps_parse(getenv(VP_ENV_CAPS)));
 
-    snprintf(g_paths[FZ_PATH_MODULE_DIR], sizeof g_paths[0], "%s/modules/%s", g_data, g_name);
-    snprintf(g_paths[FZ_PATH_CAPTURES],   sizeof g_paths[0], "%s/captures/%s", g_data, g_name);
-    snprintf(g_paths[FZ_PATH_CONFIG],     sizeof g_paths[0], "%s/config/modules/%s", g_data, g_name);
-    snprintf(g_paths[FZ_PATH_LOGS],       sizeof g_paths[0], "%s/logs/modules", g_data);
-    mkdir_p(g_paths[FZ_PATH_CAPTURES]);
+    snprintf(g_paths[VP_PATH_MODULE_DIR], sizeof g_paths[0], "%s/modules/%s", g_data, g_name);
+    snprintf(g_paths[VP_PATH_CAPTURES],   sizeof g_paths[0], "%s/captures/%s", g_data, g_name);
+    snprintf(g_paths[VP_PATH_CONFIG],     sizeof g_paths[0], "%s/config/modules/%s", g_data, g_name);
+    snprintf(g_paths[VP_PATH_LOGS],       sizeof g_paths[0], "%s/logs/modules", g_data);
+    mkdir_p(g_paths[VP_PATH_CAPTURES]);
 
     /* Block stop signals in every thread; main thread waits for them. */
     sigset_t set;
@@ -147,33 +147,33 @@ int main(int argc, char **argv)
         else
             emit("LOG 3 dlopen failed: %s", dlerror());
         emit("EXIT %d", -ENOEXEC);
-        return FZ_RUNNER_LOAD;
+        return VP_RUNNER_LOAD;
     }
-    fz_module_get_fn get = (fz_module_get_fn)dlsym(so, FZ_MODULE_SYMBOL);
+    vp_module_get_fn get = (vp_module_get_fn)dlsym(so, VP_MODULE_SYMBOL);
     if (!get || !(g_desc = get())) {
-        emit("LOG 3 missing symbol %s", FZ_MODULE_SYMBOL);
+        emit("LOG 3 missing symbol %s", VP_MODULE_SYMBOL);
         emit("EXIT %d", -ENOENT);
-        return FZ_RUNNER_LOAD;
+        return VP_RUNNER_LOAD;
     }
-    if (g_desc->abi_major != FZ_ABI_MAJOR ||
-        g_desc->struct_size < offsetof(fz_module_desc_t, cleanup) + sizeof(void *) ||
+    if (g_desc->abi_major != VP_ABI_MAJOR ||
+        g_desc->struct_size < offsetof(vp_module_desc_t, cleanup) + sizeof(void *) ||
         !g_desc->init || !g_desc->run || !g_desc->stop || !g_desc->status || !g_desc->cleanup) {
         emit("LOG 3 ABI mismatch: module %u.%u, core %u.%u",
-             g_desc->abi_major, g_desc->abi_minor, FZ_ABI_MAJOR, FZ_ABI_MINOR);
+             g_desc->abi_major, g_desc->abi_minor, VP_ABI_MAJOR, VP_ABI_MINOR);
         emit("EXIT %d", -EPROTO);
-        return FZ_RUNNER_ABI;
+        return VP_RUNNER_ABI;
     }
     if (g_desc->name && strcmp(g_desc->name, g_name) != 0)
         emit("LOG 2 descriptor name '%s' differs from manifest name '%s'", g_desc->name, g_name);
-    if (g_desc->abi_minor > FZ_ABI_MINOR)
+    if (g_desc->abi_minor > VP_ABI_MINOR)
         emit("LOG 2 module built for newer ABI minor %u (core %u); newer host fields absent",
-             g_desc->abi_minor, FZ_ABI_MINOR);
+             g_desc->abi_minor, VP_ABI_MINOR);
 
     int rc = g_desc->init(&g_host, &g_ctx);
-    if (rc != FZ_OK) {
+    if (rc != VP_OK) {
         emit("LOG 3 module_init failed: %d (%s)", rc, strerror(-rc));
         emit("EXIT %d", rc);
-        return FZ_RUNNER_FAILED;
+        return VP_RUNNER_FAILED;
     }
     emit("STATE RUNNING");
 
@@ -181,10 +181,10 @@ int main(int argc, char **argv)
     if (pthread_create(&th, NULL, run_thread, NULL) != 0) {
         g_desc->cleanup(g_ctx);
         emit("EXIT %d", -EAGAIN);
-        return FZ_RUNNER_FAILED;
+        return VP_RUNNER_FAILED;
     }
 
-    fz_status_t last = { .progress = -2 };
+    vp_status_t last = { .progress = -2 };
     while (!atomic_load(&g_done)) {
         struct timespec ts = { 0, 250 * 1000000L };
         int sig = sigtimedwait(&set, NULL, &ts);
@@ -193,10 +193,10 @@ int main(int argc, char **argv)
             emit("STATE STOPPING");
             g_desc->stop(g_ctx);
         }
-        fz_status_t st;
+        vp_status_t st;
         memset(&st, 0, sizeof st);
         st.progress = -1;
-        if (g_desc->status(g_ctx, &st) == FZ_OK) {
+        if (g_desc->status(g_ctx, &st) == VP_OK) {
             st.text[sizeof st.text - 1] = 0;
             if (st.progress != last.progress || strcmp(st.text, last.text) != 0) {
                 emit("STAT %d %s", st.progress, st.text);
@@ -206,7 +206,7 @@ int main(int argc, char **argv)
     }
     pthread_join(th, NULL);
     g_desc->cleanup(g_ctx);
-    if (atomic_load(&g_stop) && g_run_rc == FZ_ERR_STOPPED) g_run_rc = FZ_OK;
+    if (atomic_load(&g_stop) && g_run_rc == VP_ERR_STOPPED) g_run_rc = VP_OK;
     emit("EXIT %d", g_run_rc);
-    return g_run_rc == FZ_OK ? FZ_RUNNER_OK : FZ_RUNNER_FAILED;
+    return g_run_rc == VP_OK ? VP_RUNNER_OK : VP_RUNNER_FAILED;
 }

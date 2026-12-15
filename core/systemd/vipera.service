@@ -1,0 +1,32 @@
+[Unit]
+Description=vipera core firmware daemon
+Documentation=https://github.com/jiras-droid/raspberry-flippa
+# /data must be mounted; take over tty1 instead of a login prompt
+After=local-fs.target vipera-firstboot.service
+RequiresMountsFor=/data
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/vipera
+# SIGHUP = rescan modules (systemctl reload vipera)
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+# systemd kills + restarts the core if it stops pinging for 20 s
+WatchdogSec=20
+# core stops modules itself; give it time before SIGKILL
+TimeoutStopSec=10
+KillMode=mixed
+RuntimeDirectory=vipera
+# UI owns tty1
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+# Keep the core alive under memory pressure; modules are expendable
+OOMScoreAdjust=-500
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

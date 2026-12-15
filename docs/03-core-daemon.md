@@ -8,17 +8,17 @@ The core is written in C rather than Rust for these reasons:
 - **The plugin ABI is a C ABI anyway.** `dlopen` with a struct of function pointers is native C. Rust would need `extern "C"` + `#[repr(C)]` + `unsafe` at exactly the boundary that has to be stable for years.
 - **Every Linux hardware API we wrap is C**: libgpiod, spidev, i2c-dev, termios, configfs, evdev.
 - **Toolchain**: one `apt install gcc-aarch64-linux-gnu`, works in WSL2/Docker/CI, builds in seconds.
-- Modules can still be written in Rust, C++ or Zig later: anything that exports `fz_module_get` with the C layout works.
+- Modules can still be written in Rust, C++ or Zig later: anything that exports `vp_module_get` with the C layout works.
 
 Rust would be the better pick if the core grew large network-facing parsers. The isolation design (modules in separate processes) already limits the blast radius of C bugs in modules.
 
 ## Process model
 
 ```
-systemd ──► flippa (core, PID ~300, Type=notify, WatchdogSec=20)
+systemd ──► vipera (core, PID ~300, Type=notify, WatchdogSec=20)
               │  poll() loop: signalfd, timerfd 250 ms, UI input, ctl socket, HTTP, module pipes
               │
-              ├── fork+exec ──► flippa-runner /data/modules/hello-stub/module.so
+              ├── fork+exec ──► vipera-runner /data/modules/hello-stub/module.so
               │                   dlopen → ABI check → module_init → module_run (thread)
               │                   main thread: SIGTERM → module_stop, polls module_status
               │                   ──status pipe (fd 3, line protocol)──► core
@@ -33,23 +33,23 @@ A module **never runs inside the core**. A segfault, `abort()`, infinite loop or
 |---|---|
 | `core/src/main.c` | config layering, safe mode, signals, poll loop, sd_notify watchdog |
 | `core/src/modmgr.c` | Module Manager: scan, manifest parse, `index.toml`, start/stop, ownership checks, watchdog, quarantine |
-| `core/src/runner.c` | `flippa-runner`: loads one module, implements the host API |
+| `core/src/runner.c` | `vipera-runner`: loads one module, implements the host API |
 | `core/src/hal/*.c` | HAL stubs (GPIO, SPI, I²C, UART, display, input, USB gadget, power), all `-ENOSYS`; `hal.c` enforces manifest caps |
 | `core/src/ui.c` | button/LCD menu on a tty, evdev input |
-| `core/src/server.c` | control socket `/run/flippa/ctl.sock` + optional HTTP |
+| `core/src/server.c` | control socket `/run/vipera/ctl.sock` + optional HTTP |
 | `core/src/cmd.c` | the one command interpreter both of those use |
 | `core/src/conf.c` | TOML-subset parser (config, manifests, index) |
-| `core/src/flippactl.c` | CLI client |
-| `core/systemd/flippa.service` | unit |
-| `core/config/flippa.conf` | defaults → `/etc/flippa/flippa.conf` |
+| `core/src/viperactl.c` | CLI client |
+| `core/systemd/vipera.service` | unit |
+| `core/config/vipera.conf` | defaults → `/etc/vipera/vipera.conf` |
 
 ## Boot
 
-`flippa.service` is `WantedBy=multi-user.target`, `Conflicts=getty@tty1.service` (and getty@tty1 is masked in the image), `RequiresMountsFor=/data`. It is `Type=notify` and pings the systemd watchdog every half `WatchdogSec`. If the core hangs, systemd kills and restarts it (`Restart=always`). The core runs with `OOMScoreAdjust=-500`, so under memory pressure the kernel kills a module first.
+`vipera.service` is `WantedBy=multi-user.target`, `Conflicts=getty@tty1.service` (and getty@tty1 is masked in the image), `RequiresMountsFor=/data`. It is `Type=notify` and pings the systemd watchdog every half `WatchdogSec`. If the core hangs, systemd kills and restarts it (`Restart=always`). The core runs with `OOMScoreAdjust=-500`, so under memory pressure the kernel kills a module first.
 
 ## HAL
 
-[`core/include/flippa/hal.h`](../core/include/flippa/hal.h) is the interface modules see. Every function currently returns `-ENOSYS`. Implementation notes are at the top of each stub file. The HAL lives in the **runner** (module process), so hardware handles die with the module. Each call first checks the module's `[permissions].caps` and returns `-EPERM` if the cap is missing.
+[`core/include/vipera/hal.h`](../core/include/vipera/hal.h) is the interface modules see. Every function currently returns `-ENOSYS`. Implementation notes are at the top of each stub file. The HAL lives in the **runner** (module process), so hardware handles die with the module. Each call first checks the module's `[permissions].caps` and returns `-EPERM` if the cap is missing.
 
 | HAL group | Linux API to implement with | Stub file |
 |---|---|---|
@@ -69,12 +69,12 @@ A module **never runs inside the core**. A segfault, `abort()`, infinite loop or
 | `/data/modules/<name>/` | deployed module bundles (`module.so`, `manifest.toml`, README) |
 | `/data/modules/index.toml` | device index: `enabled` / `order` per module, rewritten on each rescan |
 | `/data/captures/<name>/` | the only place a module should write output |
-| `/data/config/flippa.conf` | your overrides of `/etc/flippa/flippa.conf` |
+| `/data/config/vipera.conf` | your overrides of `/etc/vipera/vipera.conf` |
 | `/data/config/modules/<name>.conf` | per-module settings, read with `host->config_get()` |
-| `/data/logs/core.log` | core log (rotates at 1 MB → `.1`); also in `journalctl -u flippa` |
+| `/data/logs/core.log` | core log (rotates at 1 MB → `.1`); also in `journalctl -u vipera` |
 | `/data/logs/modules/<name>.log` | module log lines; `<name>.stdout` for raw stdout/stderr |
 
-Config format is a small TOML subset (`[section]`, `key = "str" | 123 | true | ["a","b"]`). All keys are documented in [`core/config/flippa.conf`](../core/config/flippa.conf).
+Config format is a small TOML subset (`[section]`, `key = "str" | 123 | true | ["a","b"]`). All keys are documented in [`core/config/vipera.conf`](../core/config/vipera.conf).
 
 ## UI
 
@@ -87,22 +87,22 @@ Config format is a small TOML subset (`[section]`, `key = "str" | 123 | true | [
 
 ### HTTP mirror (optional)
 
-On by default at `127.0.0.1:8080`, so it is only reachable from the device (`ssh -L 8080:localhost:8080 flippa@flippa.local`, then open http://localhost:8080). To reach it over Wi-Fi, set in `/data/config/flippa.conf`:
+On by default at `127.0.0.1:8080`, so it is only reachable from the device (`ssh -L 8080:localhost:8080 vipera@vipera.local`, then open http://localhost:8080). To reach it over Wi-Fi, set in `/data/config/vipera.conf`:
 
 ```toml
 [http]
 bind = "0.0.0.0"
-token = "something-secret"   # then open http://flippa.local:8080/?token=something-secret
+token = "something-secret"   # then open http://vipera.local:8080/?token=something-secret
 ```
 
 | Method | Path | Same as |
 |---|---|---|
 | GET | `/` | phone web app (`http.web_dir`), or a minimal built-in page if not installed |
 | GET | `/api/state.json` | everything the app shows, as JSON |
-| GET | `/api/list`, `/api/status`, `/api/status/<name>`, `/api/logs/<name>`, `/api/version` | `flippactl list`… |
-| POST | `/api/start/<name>`, `/api/stop[/<name>]`, `/api/rescan`, `/api/enable/<name>`, `/api/disable/<name>`, `/api/key/<up\|down\|ok\|…>` | `flippactl start`… |
+| GET | `/api/list`, `/api/status`, `/api/status/<name>`, `/api/logs/<name>`, `/api/version` | `viperactl list`… |
+| POST | `/api/start/<name>`, `/api/stop[/<name>]`, `/api/rescan`, `/api/enable/<name>`, `/api/disable/<name>`, `/api/key/<up\|down\|ok\|…>` | `viperactl start`… |
 
-`flippactl` (over the Unix socket) supports the same commands, plus `help`.
+`viperactl` (over the Unix socket) supports the same commands, plus `help`.
 
 ## Failure handling
 
@@ -113,7 +113,7 @@ token = "something-secret"   # then open http://flippa.local:8080/?token=somethi
 | `module_run` hangs | no heartbeat/progress/log for `heartbeat_s` (manifest) | `SIGKILL` → `TIMEOUT` |
 | runs too long | `timeout_s` (manifest) | graceful stop |
 | ignores stop | still alive `stop_grace_s` (3 s) after SIGTERM | `SIGKILL` → `TIMEOUT` |
-| keeps crashing | `quarantine_after` (3) crashes/timeouts in a row | auto-disabled in `index.toml` (`flippactl enable <name>` to retry) |
+| keeps crashing | `quarantine_after` (3) crashes/timeouts in a row | auto-disabled in `index.toml` (`viperactl enable <name>` to retry) |
 | module leaks memory | optional `module_mem_mb` RLIMIT_AS; kernel OOM prefers modules | process dies → `CRASHED` |
 | core dies | runner has `PR_SET_PDEATHSIG` | all modules die with it; systemd restarts the core |
 | core hangs | systemd `WatchdogSec=20` | systemd restarts the core |
@@ -126,8 +126,8 @@ token = "something-secret"   # then open http://flippa.local:8080/?token=somethi
 
 ```bash
 make -C core && make -C core test          # build + integration tests
-cd libfz && ./build.sh --native && cd ..
-mkdir -p /tmp/fz/modules && cp -r libfz/out/hello-stub /tmp/fz/modules/
-core/build/flippa --dev /tmp/fz            # UI in this terminal: arrows, Enter, Ctrl-C to quit
-FLIPPA_CTL=/tmp/fz/run/ctl.sock core/build/flippactl list    # from another terminal
+cd libvipera && ./build.sh --native && cd ..
+mkdir -p /tmp/fz/modules && cp -r libvipera/out/hello-stub /tmp/fz/modules/
+core/build/vipera --dev /tmp/fz            # UI in this terminal: arrows, Enter, Ctrl-C to quit
+VIPERA_CTL=/tmp/fz/run/ctl.sock core/build/viperactl list    # from another terminal
 ```

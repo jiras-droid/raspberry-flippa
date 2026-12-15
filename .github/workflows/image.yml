@@ -1,10 +1,10 @@
 # Build the flashable SD card image on GitHub (no Linux machine needed).
 # Actions tab -> "image" -> Run workflow. Takes ~45-90 min.
 # Needs repository secrets (Settings -> Secrets and variables -> Actions):
-#   FLIPPA_IMAGE_PASSWORD  SSH/sudo password
-#   FLIPPA_AP_PSK          phone hotspot password (8+ chars)
-#   FLIPPA_WEB_TOKEN       phone app access token
-#   FLIPPA_SSH_PUBKEY      optional Download the .img.xz from the
+#   VIPERA_IMAGE_PASSWORD  SSH/sudo password
+#   VIPERA_AP_PSK          phone hotspot password (8+ chars)
+#   VIPERA_WEB_TOKEN       phone app access token
+#   VIPERA_SSH_PUBKEY      optional Download the .img.xz from the
 # run's artifacts and flash it with Raspberry Pi Imager.
 name: image
 on:
@@ -23,21 +23,21 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Configure
         env:
-          PASS: ${{ secrets.FLIPPA_IMAGE_PASSWORD }}
-          KEY: ${{ secrets.FLIPPA_SSH_PUBKEY }}
-          APPSK: ${{ secrets.FLIPPA_AP_PSK }}
-          TOKEN: ${{ secrets.FLIPPA_WEB_TOKEN }}
+          PASS: ${{ secrets.VIPERA_IMAGE_PASSWORD }}
+          KEY: ${{ secrets.VIPERA_SSH_PUBKEY }}
+          APPSK: ${{ secrets.VIPERA_AP_PSK }}
+          TOKEN: ${{ secrets.VIPERA_WEB_TOKEN }}
         run: |
-          test -n "$PASS" || { echo "Add the FLIPPA_IMAGE_PASSWORD secret first"; exit 1; }
-          test -n "$APPSK" || { echo "Add the FLIPPA_AP_PSK secret (hotspot password, 8+ chars) first"; exit 1; }
-          test -n "$TOKEN" || { echo "Add the FLIPPA_WEB_TOKEN secret (phone app token) first"; exit 1; }
-          cp image/flippa-image.conf /tmp/ci-image.conf
+          test -n "$PASS" || { echo "Add the VIPERA_IMAGE_PASSWORD secret first"; exit 1; }
+          test -n "$APPSK" || { echo "Add the VIPERA_AP_PSK secret (hotspot password, 8+ chars) first"; exit 1; }
+          test -n "$TOKEN" || { echo "Add the VIPERA_WEB_TOKEN secret (phone app token) first"; exit 1; }
+          cp image/vipera-image.conf /tmp/ci-image.conf
           printf 'FIRST_USER_PASS=%q\nPUBKEY_SSH_FIRST_USER=%q\nAP_PSK=%q\nWEB_TOKEN=%q\n' "$PASS" "$KEY" "$APPSK" "$TOKEN" >> /tmp/ci-image.conf
       - name: Build image
-        run: FLIPPA_IMAGE_CONF=/tmp/ci-image.conf ./image/build-image.sh --xz
+        run: VIPERA_IMAGE_CONF=/tmp/ci-image.conf ./image/build-image.sh --xz
       - uses: actions/upload-artifact@v4
         with:
-          name: raspberry-flippa-image
+          name: vipera-image
           path: |
             image/out/*.img.xz
             image/out/*.sha256

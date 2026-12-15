@@ -122,17 +122,17 @@ static char g_sel_name[64];           /* keep selection stable across rescans */
 static int g_detail_mod = -1;
 
 /* ---- helpers ------------------------------------------------------------- */
-fz_key_t ui_key_from_name(const char *s)
+vp_key_t ui_key_from_name(const char *s)
 {
-    static const struct { const char *n; fz_key_t k; } map[] = {
-        {"up", FZ_KEY_UP}, {"down", FZ_KEY_DOWN}, {"left", FZ_KEY_LEFT},
-        {"right", FZ_KEY_RIGHT}, {"ok", FZ_KEY_OK}, {"enter", FZ_KEY_OK},
-        {"back", FZ_KEY_BACK}, {"aux1", FZ_KEY_AUX1}, {"aux2", FZ_KEY_AUX2},
-        {"aux3", FZ_KEY_AUX3},
+    static const struct { const char *n; vp_key_t k; } map[] = {
+        {"up", VP_KEY_UP}, {"down", VP_KEY_DOWN}, {"left", VP_KEY_LEFT},
+        {"right", VP_KEY_RIGHT}, {"ok", VP_KEY_OK}, {"enter", VP_KEY_OK},
+        {"back", VP_KEY_BACK}, {"aux1", VP_KEY_AUX1}, {"aux2", VP_KEY_AUX2},
+        {"aux3", VP_KEY_AUX3},
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
         if (!strcasecmp(s, map[i].n)) return map[i].k;
-    return FZ_KEY_NONE;
+    return VP_KEY_NONE;
 }
 
 static void flash(const char *msg)
@@ -150,24 +150,24 @@ static const char *state_icon(const module_t *m, int *col)
     static char s[2];
     if (!m->valid) { *col = C_RED; return "?"; }
     switch (m->state) {
-    case FZ_STATE_RUNNING: case FZ_STATE_STARTING: case FZ_STATE_STOPPING:
+    case VP_STATE_RUNNING: case VP_STATE_STARTING: case VP_STATE_STOPPING:
         *col = C_BGRN; s[0] = spin[(g_tick / 2) % 4]; s[1] = 0; return s;
-    case FZ_STATE_EXITED_OK: *col = C_GRN; return "+";
-    case FZ_STATE_FAILED:    *col = C_RED; return "!";
-    case FZ_STATE_CRASHED:   *col = C_RED; return "x";
-    case FZ_STATE_TIMEOUT:   *col = C_YEL; return "!";
-    case FZ_STATE_DISABLED:  *col = C_DIM; return "#";
+    case VP_STATE_EXITED_OK: *col = C_GRN; return "+";
+    case VP_STATE_FAILED:    *col = C_RED; return "!";
+    case VP_STATE_CRASHED:   *col = C_RED; return "x";
+    case VP_STATE_TIMEOUT:   *col = C_YEL; return "!";
+    case VP_STATE_DISABLED:  *col = C_DIM; return "#";
     default:                 *col = C_DIM; return "-";
     }
 }
 
-static int state_col(fz_state_t s)
+static int state_col(vp_state_t s)
 {
     switch (s) {
-    case FZ_STATE_RUNNING: case FZ_STATE_STARTING: case FZ_STATE_STOPPING:
-    case FZ_STATE_EXITED_OK: return C_BGRN;
-    case FZ_STATE_FAILED: case FZ_STATE_CRASHED: return C_RED;
-    case FZ_STATE_TIMEOUT: return C_YEL;
+    case VP_STATE_RUNNING: case VP_STATE_STARTING: case VP_STATE_STOPPING:
+    case VP_STATE_EXITED_OK: return C_BGRN;
+    case VP_STATE_FAILED: case VP_STATE_CRASHED: return C_RED;
+    case VP_STATE_TIMEOUT: return C_YEL;
     default: return C_DIM;
     }
 }
@@ -229,10 +229,10 @@ static void move_sel(int d)
 
 /* ======================= SPLASH: ASCII snake boot ======================= */
 static const char *LOGO_BIG[] = {
-    " ___ _    ___ ___ ___  _  ",
-    "| __| |  |_ _| _ \\ _ \\/_\\ ",
-    "| _|| |__ | ||  _/  _/ _ \\",
-    "|_| |____|___|_| |_|/_/ \\_\\",
+    "__   _____ ___ ___ ___    _   ",
+    "\\ \\ / /_ _| _ \\ __| _ \\  /_\\  ",
+    " \\ V / | ||  _/ _||   / / _ \\ ",
+    "  \\_/ |___|_| |___|_|_\\/_/ \\_\\",
 };
 #define SPLASH_FRAMES 34
 
@@ -241,7 +241,7 @@ static int snake_y(int x, int base) { return base + (int)lround(sin(x * 0.7)); }
 static void draw_splash(void)
 {
     int big = g_w >= 30 && g_h >= 10;
-    int logo_w = big ? (int)strlen(LOGO_BIG[3]) : 10;
+    int logo_w = big ? (int)strlen(LOGO_BIG[0]) : 10;
     int logo_x = (g_w - logo_w) / 2, logo_y = big ? 1 : g_h / 2 - 2;
     int lane = big ? logo_y + 6 : logo_y + 2;          /* snake row */
     int len = big ? 8 : 5;
@@ -256,7 +256,7 @@ static void draw_splash(void)
                     put(logo_x + c, logo_y + r, C_BGRN, ch);
                 }
     } else {
-        const char *t = "~ FLIPPA ~";
+        const char *t = "~ VIPERA ~";
         for (int c = 0; t[c]; c++)
             if (logo_x + c < head) { char ch[2] = { t[c], 0 }; put(logo_x + c, logo_y, C_BGRN, ch); }
     }
@@ -279,7 +279,7 @@ static void draw_splash(void)
     else snprintf(msg, sizeof msg, "%s", steps[st]);
     center(g_h - 2, C_DIM, msg);
     bar(1, g_h - 1, g_w - 2, g_frame * 100 / SPLASH_FRAMES, C_GRN);
-    if (big) center(lane + 2, C_DIM, "custom firmware v" FLIPPA_VERSION);
+    if (big) center(lane + 2, C_DIM, "custom firmware v" VIPERA_VERSION);
 }
 
 /* ============================ SNAKE game =============================== */
@@ -390,7 +390,7 @@ static void footer(const char *hint)
 
 static void draw_list(void)
 {
-    header(g_w >= 24 ? " FLIPPA " FLIPPA_VERSION : " FLIPPA");
+    header(g_w >= 24 ? " VIPERA " VIPERA_VERSION : " VIPERA");
     int body = g_h - 2;
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + body) g_scroll = g_sel - body + 1;
@@ -421,7 +421,7 @@ static void draw_list(void)
             snprintf(nm, sizeof nm, "%-*.*s", namew, namew, m->name);
             put(2, y, m->enabled ? base : (sel ? C_INV : C_DIM), nm);
             if (right) {
-                int active = m->state == FZ_STATE_RUNNING && m->progress >= 0;
+                int active = m->state == VP_STATE_RUNNING && m->progress >= 0;
                 if (active) bar(g_w - right, y, right, m->progress, sel ? C_INV : C_GRN);
                 else put(g_w - right + 1, y, sel ? C_INV : state_col(m->state),
                          m->valid ? mm_state_short(m->state) : "BAD");
@@ -459,7 +459,7 @@ static void draw_detail(void)
         char lv = m->log[idx][0];
         put(0, y++, lv == 'E' ? C_RED : lv == 'W' ? C_YEL : C_DIM, m->log[idx]);
     }
-    int running = m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING;
+    int running = m->state == VP_STATE_RUNNING || m->state == VP_STATE_STARTING;
     footer(running ? "OK:stop <:back" : "OK:start <:back");
 }
 
@@ -470,7 +470,7 @@ static void draw_about(void)
     sysinfo_t s;
     sysinfo_read(&s);
     int y = 1;
-    putf(0, y++, C_HI, "%s v%s", s.hostname, FLIPPA_VERSION);
+    putf(0, y++, C_HI, "%s v%s", s.hostname, VIPERA_VERSION);
     putf(0, y++, C_DIM, "up %ldh%02ldm %.0fC", s.uptime_s / 3600, (s.uptime_s / 60) % 60, s.temp_c);
     putf(0, y++, C_DIM, "ram %ld/%ldMB", s.mem_total_mb - s.mem_avail_mb, s.mem_total_mb);
     /* one IP per line: what the phone needs */
@@ -561,9 +561,9 @@ static void open_action(void)
     }
     module_t *m = mm_at(r->idx);
     if (!m) return;
-    if (m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING) {
+    if (m->state == VP_STATE_RUNNING || m->state == VP_STATE_STARTING) {
         mm_stop(m->name); flash("stopping");
-    } else if (m->state == FZ_STATE_DISABLED) {
+    } else if (m->state == VP_STATE_DISABLED) {
         mm_set_enabled(m->name, 1); flash("enabled");
     } else if (mm_start(m->name, err, sizeof err) != 0) {
         flash(err);
@@ -574,66 +574,66 @@ static void open_action(void)
     }
 }
 
-void ui_key(fz_key_t k)
+void ui_key(vp_key_t k)
 {
-    if (k == FZ_KEY_NONE) return;
+    if (k == VP_KEY_NONE) return;
     g_dirty = 1;
     switch (g_screen) {
     case S_SPLASH:
         go(S_LIST);
         break;
     case S_LIST:
-        if (k == FZ_KEY_UP) move_sel(-1);
-        else if (k == FZ_KEY_DOWN) move_sel(1);
-        else if (k == FZ_KEY_OK) open_action();
-        else if (k == FZ_KEY_RIGHT && g_sel >= 0) {
+        if (k == VP_KEY_UP) move_sel(-1);
+        else if (k == VP_KEY_DOWN) move_sel(1);
+        else if (k == VP_KEY_OK) open_action();
+        else if (k == VP_KEY_RIGHT && g_sel >= 0) {
             if (g_rows[g_sel].type == R_MOD) { g_detail_mod = g_rows[g_sel].idx; go(S_DETAIL); }
             else open_action();
-        } else if (k == FZ_KEY_AUX1) { mm_rescan(); build_rows(); flash("rescanned"); }
+        } else if (k == VP_KEY_AUX1) { mm_rescan(); build_rows(); flash("rescanned"); }
         break;
     case S_DETAIL:
-        if (k == FZ_KEY_LEFT || k == FZ_KEY_BACK) go(S_LIST);
-        else if (k == FZ_KEY_OK) {
+        if (k == VP_KEY_LEFT || k == VP_KEY_BACK) go(S_LIST);
+        else if (k == VP_KEY_OK) {
             module_t *m = mm_at(g_detail_mod);
             char err[160];
             if (!m) break;
-            if (m->state == FZ_STATE_RUNNING || m->state == FZ_STATE_STARTING) { mm_stop(m->name); flash("stopping"); }
+            if (m->state == VP_STATE_RUNNING || m->state == VP_STATE_STARTING) { mm_stop(m->name); flash("stopping"); }
             else if (mm_start(m->name, err, sizeof err) != 0) flash(err);
         }
         break;
     case S_SNAKE:
         if (g_dead) {
-            if (k == FZ_KEY_OK) sn_reset();
-            else if (k == FZ_KEY_LEFT || k == FZ_KEY_BACK) go(S_LIST);
+            if (k == VP_KEY_OK) sn_reset();
+            else if (k == VP_KEY_LEFT || k == VP_KEY_BACK) go(S_LIST);
             break;
         }
-        if (k == FZ_KEY_BACK) { go(S_LIST); break; }
-        if (k == FZ_KEY_OK) { g_paused = !g_paused; break; }
-        if (k == FZ_KEY_UP && g_dy != 1) { g_ndx = 0; g_ndy = -1; }
-        else if (k == FZ_KEY_DOWN && g_dy != -1) { g_ndx = 0; g_ndy = 1; }
-        else if (k == FZ_KEY_LEFT && g_dx != 1) { g_ndx = -1; g_ndy = 0; }
-        else if (k == FZ_KEY_RIGHT && g_dx != -1) { g_ndx = 1; g_ndy = 0; }
+        if (k == VP_KEY_BACK) { go(S_LIST); break; }
+        if (k == VP_KEY_OK) { g_paused = !g_paused; break; }
+        if (k == VP_KEY_UP && g_dy != 1) { g_ndx = 0; g_ndy = -1; }
+        else if (k == VP_KEY_DOWN && g_dy != -1) { g_ndx = 0; g_ndy = 1; }
+        else if (k == VP_KEY_LEFT && g_dx != 1) { g_ndx = -1; g_ndy = 0; }
+        else if (k == VP_KEY_RIGHT && g_dx != -1) { g_ndx = 1; g_ndy = 0; }
         break;
     case S_ABOUT:
-        if (k == FZ_KEY_LEFT || k == FZ_KEY_BACK || k == FZ_KEY_OK) go(S_LIST);
+        if (k == VP_KEY_LEFT || k == VP_KEY_BACK || k == VP_KEY_OK) go(S_LIST);
         break;
     }
     render();
 }
 
-static fz_key_t map_evdev(int code)
+static vp_key_t map_evdev(int code)
 {
     switch (code) {
-    case KEY_UP: return FZ_KEY_UP;
-    case KEY_DOWN: return FZ_KEY_DOWN;
-    case KEY_LEFT: return FZ_KEY_LEFT;
-    case KEY_RIGHT: return FZ_KEY_RIGHT;
-    case KEY_ENTER: case KEY_KPENTER: case KEY_SELECT: case KEY_OK: case KEY_SPACE: return FZ_KEY_OK;
-    case KEY_ESC: case KEY_BACKSPACE: case KEY_BACK: return FZ_KEY_BACK;
-    case KEY_F1: case KEY_1: return FZ_KEY_AUX1;
-    case KEY_F2: case KEY_2: return FZ_KEY_AUX2;
-    case KEY_F3: case KEY_3: return FZ_KEY_AUX3;
-    default: return FZ_KEY_NONE;
+    case KEY_UP: return VP_KEY_UP;
+    case KEY_DOWN: return VP_KEY_DOWN;
+    case KEY_LEFT: return VP_KEY_LEFT;
+    case KEY_RIGHT: return VP_KEY_RIGHT;
+    case KEY_ENTER: case KEY_KPENTER: case KEY_SELECT: case KEY_OK: case KEY_SPACE: return VP_KEY_OK;
+    case KEY_ESC: case KEY_BACKSPACE: case KEY_BACK: return VP_KEY_BACK;
+    case KEY_F1: case KEY_1: return VP_KEY_AUX1;
+    case KEY_F2: case KEY_2: return VP_KEY_AUX2;
+    case KEY_F3: case KEY_3: return VP_KEY_AUX3;
+    default: return VP_KEY_NONE;
     }
 }
 
@@ -733,15 +733,15 @@ int ui_handle_fd(int fd)
             if (b[i] == 27 && i + 2 < r && (b[i + 1] == '[' || b[i + 1] == 'O')) {
                 char c = b[i + 2];
                 i += 2;
-                ui_key(c == 'A' ? FZ_KEY_UP : c == 'B' ? FZ_KEY_DOWN :
-                       c == 'C' ? FZ_KEY_RIGHT : c == 'D' ? FZ_KEY_LEFT : FZ_KEY_NONE);
-            } else if (b[i] == '\n' || b[i] == '\r' || b[i] == ' ') ui_key(FZ_KEY_OK);
-            else if (b[i] == 127 || b[i] == 8 || b[i] == 'q' || b[i] == 27) ui_key(FZ_KEY_BACK);
-            else if (b[i] == 'r') ui_key(FZ_KEY_AUX1);
-            else if (b[i] == 'k' || b[i] == 'w') ui_key(FZ_KEY_UP);
-            else if (b[i] == 'j' || b[i] == 's') ui_key(FZ_KEY_DOWN);
-            else if (b[i] == 'h' || b[i] == 'a') ui_key(FZ_KEY_LEFT);
-            else if (b[i] == 'l' || b[i] == 'd') ui_key(FZ_KEY_RIGHT);
+                ui_key(c == 'A' ? VP_KEY_UP : c == 'B' ? VP_KEY_DOWN :
+                       c == 'C' ? VP_KEY_RIGHT : c == 'D' ? VP_KEY_LEFT : VP_KEY_NONE);
+            } else if (b[i] == '\n' || b[i] == '\r' || b[i] == ' ') ui_key(VP_KEY_OK);
+            else if (b[i] == 127 || b[i] == 8 || b[i] == 'q' || b[i] == 27) ui_key(VP_KEY_BACK);
+            else if (b[i] == 'r') ui_key(VP_KEY_AUX1);
+            else if (b[i] == 'k' || b[i] == 'w') ui_key(VP_KEY_UP);
+            else if (b[i] == 'j' || b[i] == 's') ui_key(VP_KEY_DOWN);
+            else if (b[i] == 'h' || b[i] == 'a') ui_key(VP_KEY_LEFT);
+            else if (b[i] == 'l' || b[i] == 'd') ui_key(VP_KEY_RIGHT);
         }
         return 1;
     }
@@ -754,8 +754,8 @@ int ui_handle_fd(int fd)
     }
     for (ssize_t i = 0; i < r / (ssize_t)sizeof ev[0]; i++) {
         if (ev[i].type != EV_KEY) continue;
-        fz_key_t k = map_evdev(ev[i].code);
-        if (ev[i].value == 1 || (ev[i].value == 2 && (k == FZ_KEY_UP || k == FZ_KEY_DOWN) && g_screen != S_SNAKE))
+        vp_key_t k = map_evdev(ev[i].code);
+        if (ev[i].value == 1 || (ev[i].value == 2 && (k == VP_KEY_UP || k == VP_KEY_DOWN) && g_screen != S_SNAKE))
             ui_key(k);
     }
     return 1;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Integration test for the core on a Linux PC (or WSL2):
-# starts flippa in --dev mode with test fixtures + the hello-stub module and
+# starts vipera in --dev mode with test fixtures + the hello-stub module and
 # checks start, exit OK, crash isolation, watchdog, stop, one-active policy.
 set -euo pipefail
 BUILD=$(cd "${1:-build}" && pwd)
@@ -8,8 +8,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 DEV=$(mktemp -d)
 trap 'kill $PID 2>/dev/null || true; wait $PID 2>/dev/null || true; rm -rf "$DEV"' EXIT
-export FLIPPA_CTL="$DEV/run/ctl.sock"
-ctl() { "$BUILD/flippactl" "$@"; }
+export VIPERA_CTL="$DEV/run/ctl.sock"
+ctl() { "$BUILD/viperactl" "$@"; }
 fail() { echo "FAIL: $*"; echo "--- core.log"; cat "$DEV/logs/core.log" || true; exit 1; }
 
 mkdir -p "$DEV/modules" "$DEV/config"
@@ -29,13 +29,13 @@ done
 # the real stub module, built with the same compiler
 mkdir -p "$DEV/modules/hello-stub"
 ${CC:-cc} -O2 -fPIC -shared -fvisibility=hidden -I"$ROOT/core/include" \
-  -o "$DEV/modules/hello-stub/module.so" "$ROOT"/libfz/modules/system/hello-stub/src/*.c
-cp "$ROOT/libfz/modules/system/hello-stub/manifest.toml" "$DEV/modules/hello-stub/"
-printf '[http]\nenabled = true\nport = %d\n[watchdog]\nstop_grace_s = 1\n' $((20000 + RANDOM % 20000)) > "$DEV/config/flippa.conf"
+  -o "$DEV/modules/hello-stub/module.so" "$ROOT"/libvipera/modules/system/hello-stub/src/*.c
+cp "$ROOT/libvipera/modules/system/hello-stub/manifest.toml" "$DEV/modules/hello-stub/"
+printf '[http]\nenabled = true\nport = %d\n[watchdog]\nstop_grace_s = 1\n' $((20000 + RANDOM % 20000)) > "$DEV/config/vipera.conf"
 
-"$BUILD/flippa" --dev "$DEV" --no-ui &
+"$BUILD/vipera" --dev "$DEV" --no-ui &
 PID=$!
-for _ in $(seq 50); do [ -S "$FLIPPA_CTL" ] && break; sleep 0.1; done
+for _ in $(seq 50); do [ -S "$VIPERA_CTL" ] && break; sleep 0.1; done
 state() { ctl status "$1" | awk '/^state:/{print $2}'; }
 wait_state() { for _ in $(seq 100); do [ "$(state "$1")" = "$2" ] && return 0; sleep 0.1; done; fail "$1 never reached $2 (is $(state "$1"))"; }
 
@@ -58,7 +58,7 @@ ctl start crash; wait_state crash CRASHED
 ctl start crash; wait_state crash DISABLED
 ctl enable crash >/dev/null
 echo "== http mirror"
-PORT=$(awk -F' = ' '/port/{print $2}' "$DEV/config/flippa.conf")
+PORT=$(awk -F' = ' '/port/{print $2}' "$DEV/config/vipera.conf")
 if command -v curl >/dev/null; then
   curl -fsS "http://127.0.0.1:$PORT/api/list" | grep -q hello-stub || fail "http list"
   curl -fsS -X POST "http://127.0.0.1:$PORT/api/start/hello-stub" | grep -q OK || fail "http start"
@@ -69,7 +69,7 @@ if command -v curl >/dev/null; then
   curl -fsS "http://127.0.0.1:$PORT/api/state.json" > "$DEV/state.json" || fail "state.json"
   if command -v python3 >/dev/null; then python3 -m json.tool "$DEV/state.json" >/dev/null || fail "state.json is not valid JSON"; fi
   grep -q '"name":"hello-stub"' "$DEV/state.json" || fail "state.json content"
-  curl -fsS "http://127.0.0.1:$PORT/" | grep -q '<title>flippa</title>' || fail "web app not served"
+  curl -fsS "http://127.0.0.1:$PORT/" | grep -q '<title>vipera</title>' || fail "web app not served"
   curl -fsS "http://127.0.0.1:$PORT/manifest.webmanifest" | grep -q standalone || fail "manifest"
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/../etc/passwd")
   [ "$code" = 404 ] || fail "path traversal not blocked ($code)"

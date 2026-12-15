@@ -1,5 +1,5 @@
 /* cmd.c - text command interpreter shared by the control socket
- * (flippactl) and the HTTP endpoint. Keep commands one line. */
+ * (viperactl) and the HTTP endpoint. Keep commands one line. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,9 +51,9 @@ static void cmd_json(sbuf_t *o)
     sysinfo_t s;
     sysinfo_read(&s);
     sb_printf(o, "{\"version\":");
-    js(o, FLIPPA_VERSION);
+    js(o, VIPERA_VERSION);
     sb_printf(o, ",\"abi\":\"%d.%d\",\"safe_mode\":%s,\"active\":%d,\"max_active\":%d,",
-              FZ_ABI_MAJOR, FZ_ABI_MINOR, g_cfg.safe_mode ? "true" : "false",
+              VP_ABI_MAJOR, VP_ABI_MINOR, g_cfg.safe_mode ? "true" : "false",
               mm_active_count(), g_cfg.max_active);
     sb_printf(o, "\"sys\":{\"host\":");
     js(o, s.hostname);
@@ -107,7 +107,7 @@ int cmd_exec(const char *line, sbuf_t *o)
     if (!strcmp(c, "state.json") || !strcmp(c, "json")) {
         cmd_json(o);
     } else if (!strcmp(c, "version")) {
-        sb_printf(o, "flippa %s abi %d.%d%s\n", FLIPPA_VERSION, FZ_ABI_MAJOR, FZ_ABI_MINOR,
+        sb_printf(o, "vipera %s abi %d.%d%s\n", VIPERA_VERSION, VP_ABI_MAJOR, VP_ABI_MINOR,
                   g_cfg.safe_mode ? " SAFE-MODE" : "");
     } else if (!strcmp(c, "list")) {
         for (int i = 0; i < mm_count(); i++) print_module(o, mm_at(i), 0);
@@ -118,12 +118,12 @@ int cmd_exec(const char *line, sbuf_t *o)
             if (!m) { sb_printf(o, "ERR no such module\n"); return -1; }
             print_module(o, m, 1);
         } else {
-            sb_printf(o, "flippa %s%s, %d module(s), %d active (max %d)\n", FLIPPA_VERSION,
+            sb_printf(o, "vipera %s%s, %d module(s), %d active (max %d)\n", VIPERA_VERSION,
                       g_cfg.safe_mode ? " SAFE-MODE" : "", mm_count(), mm_active_count(),
                       g_cfg.max_active);
             for (int i = 0; i < mm_count(); i++) {
                 module_t *m = mm_at(i);
-                if (m->state != FZ_STATE_IDLE && m->state != FZ_STATE_DISABLED)
+                if (m->state != VP_STATE_IDLE && m->state != VP_STATE_DISABLED)
                     sb_printf(o, "  %s: %s %s\n", m->name, mm_state_name(m->state), m->status_text);
             }
         }
@@ -152,8 +152,8 @@ int cmd_exec(const char *line, sbuf_t *o)
         fclose(f);
         for (int i = n > 40 ? n - 40 : 0; i < n; i++) sb_printf(o, "%s", lines[i % 40]);
     } else if (!strcmp(c, "key") && a) {
-        fz_key_t k = ui_key_from_name(a);
-        if (k == FZ_KEY_NONE) { sb_printf(o, "ERR unknown key\n"); return -1; }
+        vp_key_t k = ui_key_from_name(a);
+        if (k == VP_KEY_NONE) { sb_printf(o, "ERR unknown key\n"); return -1; }
         ui_key(k);
         sb_printf(o, "OK\n");
     } else {

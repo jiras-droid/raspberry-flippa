@@ -1,9 +1,9 @@
-# 5. Module library skeleton (`libfz/`)
+# 5. Module library skeleton (`libvipera/`)
 
-`libfz/` is your module library. It lives in this repo for now. To split it into its own repo later, move the folder and point `FLIPPA_INCLUDE` at a checkout (or installed copy) of `core/include`.
+`libvipera/` is your module library. It lives in this repo for now. To split it into its own repo later, move the folder and point `VIPERA_INCLUDE` at a checkout (or installed copy) of `core/include`.
 
 ```
-libfz/
+libvipera/
 ├── modules/
 │   └── <category>/
 │       └── <module-name>/
@@ -16,7 +16,7 @@ libfz/
 │   ├── module.mk                  shared build rules (one module)
 │   └── toml.sh                    tiny TOML reader for the scripts
 ├── sdk/
-│   ├── fz_test.h / fz_test.c      mock host + lifecycle driver for tests
+│   ├── vp_test.h / vp_test.c      mock host + lifecycle driver for tests
 ├── index.toml                     GENERATED catalog of all modules
 ├── build.sh                       build all/some modules into bundles
 ├── deploy.sh                      push bundles to the device over SSH (bash)
@@ -30,11 +30,11 @@ libfz/
 ./build.sh                  # cross-compile every module for the Pi (aarch64)
 ./build.sh hello-stub       # just these
 ./build.sh --test           # compile for this PC + run each module's tests/
-./build.sh --native         # build .so files for this PC (for flippa --dev)
+./build.sh --native         # build .so files for this PC (for vipera --dev)
 ./build.sh --index          # only regenerate index.toml
 ```
 
-Output per module: `out/<name>/{module.so, manifest.toml, README.md}` (the **bundle**) and `out/<name>-<version>.tar.gz`. Modules are linked with `-Wl,-z,defs`, so a missing symbol fails at build time, not on the device. They are built with `-fvisibility=hidden`, so only `fz_module_get` is exported.
+Output per module: `out/<name>/{module.so, manifest.toml, README.md}` (the **bundle**) and `out/<name>-<version>.tar.gz`. Modules are linked with `-Wl,-z,defs`, so a missing symbol fails at build time, not on the device. They are built with `-fvisibility=hidden`, so only `vp_module_get` is exported.
 
 ## `index.toml`
 
@@ -50,12 +50,12 @@ legal = "SAFE"
 ...
 ```
 
-The device keeps its own `/data/modules/index.toml` in the **same `[modules.<name>]` schema**, with `enabled` and `order` fields. The Module Manager reads it on every scan (disabled modules show as `OFF`, `order` sorts the menu) and rewrites it to include newly found modules. You can edit `enabled`/`order` there by hand or with `flippactl enable|disable <name>`.
+The device keeps its own `/data/modules/index.toml` in the **same `[modules.<name>]` schema**, with `enabled` and `order` fields. The Module Manager reads it on every scan (disabled modules show as `OFF`, `order` sorts the menu) and rewrites it to include newly found modules. You can edit `enabled`/`order` there by hand or with `viperactl enable|disable <name>`.
 
 ## `deploy.sh` / `deploy.ps1`
 
 ```bash
-export FLIPPA_HOST=flippa.local      # or the IP;  FLIPPA_USER=flippa  FLIPPA_PORT=22
+export VIPERA_HOST=vipera.local      # or the IP;  VIPERA_USER=vipera  VIPERA_PORT=22
 ./deploy.sh hello-stub               # one or more modules
 ./deploy.sh --all
 ./deploy.sh --rollback hello-stub    # put the previous version back
@@ -63,7 +63,7 @@ export FLIPPA_HOST=flippa.local      # or the IP;  FLIPPA_USER=flippa  FLIPPA_PO
 ```
 
 ```powershell
-$env:FLIPPA_HOST = "flippa.local"
+$env:VIPERA_HOST = "vipera.local"
 .\deploy.ps1 hello-stub
 .\deploy.ps1 -Rollback hello-stub
 ```
@@ -72,9 +72,9 @@ What it does, per module:
 1. uploads the bundle to `/data/modules/.incoming-<name>/` (dot-folders are ignored by the scanner),
 2. stops the module if it is running,
 3. moves the current version to `/data/modules/.backup/<name>/` and the new one into place,
-4. runs `flippactl rescan && flippactl list`.
+4. runs `viperactl rescan && viperactl list`.
 
-Use an SSH key so you aren't asked for the password several times: on Windows, `ssh-keygen -t ed25519`, then `type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh flippa@flippa.local "cat >> ~/.ssh/authorized_keys"` (or put it in `flippa-image.conf` before building).
+Use an SSH key so you aren't asked for the password several times: on Windows, `ssh-keygen -t ed25519`, then `type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh vipera@vipera.local "cat >> ~/.ssh/authorized_keys"` (or put it in `vipera-image.conf` before building).
 
 ## `new-module.sh`
 
@@ -89,10 +89,10 @@ This copies the hello-stub template with names replaced, writes a fresh manifest
 
 The Module Manager rescans `/data/modules/` (any subfolder with a `manifest.toml`) when any of these happens:
 
-- `flippactl rescan` (deploy.sh does this for you),
+- `viperactl rescan` (deploy.sh does this for you),
 - **KEY1** in the UI,
 - `POST /api/rescan`,
-- `sudo systemctl reload flippa` (SIGHUP),
+- `sudo systemctl reload vipera` (SIGHUP),
 - core restart / reboot.
 
 A rescan never touches a running module. New modules appear in the menu as `IDLE`. Removed folders disappear (unless running). Changed versions are picked up the next time the module starts, because each start is a fresh process that `dlopen`s the file on disk.
