@@ -96,6 +96,16 @@ nav button.on{color:var(--g);text-shadow:0 0 8px rgba(57,255,122,.6)}
 .dpad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,64px);gap:8px;justify-content:center;margin:6px 0}
 .dpad button{border:1px solid var(--line);border-radius:14px;background:#0a110b;font-size:22px;color:var(--g)}
 .dpad button:active{background:rgba(57,255,122,.15)}
+/* ---------- data link ---------- */
+.link{margin-top:14px;border:1px solid var(--line);border-radius:var(--r);padding:12px;background:var(--panel)}
+.link h3{margin:0 0 8px;font-size:12px;letter-spacing:.14em;color:var(--cyan);font-weight:600;display:flex;justify-content:space-between}
+.link h3 i{font-style:normal;color:var(--dim);letter-spacing:0}
+.evlog{background:#050805;border:1px solid var(--line);border-radius:10px;padding:8px;font-size:11.5px;line-height:1.45;
+  height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#9fd8ab}
+.evlog b{color:var(--cyan);font-weight:600}.evlog u{color:var(--amber);text-decoration:none}
+.sendrow{display:grid;grid-template-columns:90px 1fr auto;gap:8px;margin-top:8px}
+.sendrow input{padding:10px}.sendrow button{padding:0 14px;border:1px solid var(--g2);border-radius:10px;color:var(--g)}
+.modui{margin-top:14px}
 input{font:inherit;background:#050805;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:12px;width:100%}
 
 /* ---------- snake ---------- */
@@ -186,7 +196,7 @@ let TOKEN = localStorage.getItem("vipera.token") || "";
   const qt = new URLSearchParams(location.search).get("token");
   if (qt) { TOKEN = qt; localStorage.setItem("vipera.token", qt); history.replaceState(null, "", location.pathname + location.hash); }
 }
-let S = null, CAT = "all", OPEN = null, online = false;
+let S = null, CAT = "all", OPEN = null, online = false, LIVE = false;
 const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 
 /* ------------------------------------------------ api */
@@ -202,7 +212,7 @@ async function act(cmd, okMsg) {
   catch (e) { if (e.message !== "401") toast(e.message, true); buzz([30, 40, 30]); }
 }
 const key = k => act("key/" + k, "key " + k);
-function saveTok() { TOKEN = $("tok").value.trim(); localStorage.setItem("vipera.token", TOKEN); toast("token saved"); poll(); }
+function saveTok() { TOKEN = $("tok").value.trim(); localStorage.setItem("vipera.token", TOKEN); toast("token saved"); poll(); connectEvents(); }
 
 let toastT;
 function toast(msg, err) {
@@ -255,7 +265,8 @@ function renderSheet() {
   const m = S.modules.find(x => x.name === OPEN);
   if (!m) { closeSheet(); return; }
   const run = active(m);
-  $("sheetIn").innerHTML = `<div class="grab"></div>
+  if (!$("sheetInfo")) return;
+  $("sheetInfo").innerHTML = `<div class="grab"></div>
     <div style="display:flex;align-items:baseline;gap:10px"><div class="logo" style="font-size:20px">${esc(m.name)}</div><span style="color:var(--dim)">v${esc(m.version)}</span></div>
     <div style="color:var(--dim);margin-top:6px">${esc(m.description)}</div>
     <pre class="asciibar" style="margin-top:12px;font-size:14px">${bar(m.progress, 24)}</pre>
@@ -275,7 +286,14 @@ function renderSheet() {
       <button class="ghost" data-a="${m.enabled ? "disable" : "enable"}/${esc(m.name)}">${m.enabled ? "disable" : "enable"}</button>
     </div>`;
 }
-function closeSheet() { OPEN = null; $("sheet").classList.add("hidden"); }
+function openSheet(name) {
+  OPEN = name;
+  $("sheetIn").innerHTML = `<div id="sheetInfo"></div><div id="sheetLive"></div>`;
+  $("sheet").classList.remove("hidden");
+  renderSheet();
+  mountLive(name);
+}
+function closeSheet() { unmountLive(); OPEN = null; $("sheet").classList.add("hidden"); }
 
 function renderDev() {
   if (!S) return;
@@ -292,10 +310,105 @@ function renderDev() {
 
 function renderTop() {
   $("conn").classList.toggle("on", online);
+  if ($("lkState")) $("lkState").textContent = LIVE ? "live" : "offline";
   if (!S) return;
   $("ver").textContent = "v" + S.version;
   $("temp").textContent = S.sys.temp_c >= 0 ? S.sys.temp_c.toFixed(0) + "°C" : "";
   $("act").textContent = S.safe_mode ? "SAFE" : S.active + "/" + S.modules.length;
+}
+
+/* ------------------------------------------------ data link (Pi <-> phone)
+ * The Pi is the receiver/outputter: modules VP_PUBLISH raw-ish data, it
+ * arrives here over Server-Sent Events, and the phone does the processing,
+ * display and storage. The phone talks back with POST /api/send/<m>/<ch>,
+ * which the module reads with VP_RECV. */
+const LISTEN = new Set();          // fn(msg) for every incoming message
+const RECENT = {};                 // module -> last 100 messages
+const td = new TextDecoder();
+function b64bytes(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function preview(u) {
+  const t = td.decode(u);
+  if (!/[\x00-\x08\x0e-\x1f\ufffd]/.test(t)) return t.length > 200 ? t.slice(0, 200) + "…" : t;
+  return [...u.slice(0, 48)].map(x => x.toString(16).padStart(2, "0")).join(" ") + (u.length > 48 ? " …" : "") + `  (${u.length} B)`;
+}
+let es = null;
+function connectEvents() {
+  if (es) es.close();
+  es = new EventSource("/api/events?token=" + encodeURIComponent(TOKEN));
+  es.addEventListener("hello", () => { LIVE = true; renderTop(); });
+  es.addEventListener("state", () => poll());
+  es.addEventListener("data", ev => {
+    let j; try { j = JSON.parse(ev.data); } catch (e) { return; }
+    const bytes = b64bytes(j.b64);
+    const msg = { module: j.m, channel: j.ch, t: j.t, bytes, text: () => td.decode(bytes), json: () => JSON.parse(td.decode(bytes)) };
+    (RECENT[j.m] = RECENT[j.m] || []).push(msg);
+    if (RECENT[j.m].length > 100) RECENT[j.m].shift();
+    for (const fn of LISTEN) { try { fn(msg); } catch (e) { console.error(e); } }
+  });
+  es.onerror = () => { LIVE = false; renderTop(); };   // EventSource retries by itself
+}
+async function sendTo(module, channel, data) {
+  let body = data;
+  if (data && !(data instanceof Uint8Array) && !(data instanceof ArrayBuffer) && typeof data !== "string") body = JSON.stringify(data);
+  const r = await fetch(`/api/send/${encodeURIComponent(module)}/${encodeURIComponent(channel)}`,
+    { method: "POST", headers: { "X-Vipera-Token": TOKEN }, body: body ?? "" });
+  if (!r.ok) throw new Error((await r.text()).replace(/^ERR\s*/, "").trim() || r.status);
+}
+
+let liveOff = null, modUi = null;
+function evLine(m) {
+  const tm = new Date(m.t * 1000).toTimeString().slice(0, 8);
+  return `<u>${tm}</u> <b>${esc(m.channel)}</b> ${esc(preview(m.bytes))}\n`;
+}
+function mountLive(name) {
+  unmountLive();
+  const m = S && S.modules.find(x => x.name === name);
+  $("sheetLive").innerHTML = `<div class="link"><h3>DATA LINK <i id="lkState">${LIVE ? "live" : "offline"}</i></h3>
+      <div class="evlog" id="evlog"></div>
+      <div class="sendrow"><input id="sCh" value="ping" placeholder="channel" autocapitalize="off">
+        <input id="sTx" placeholder="text to send" autocapitalize="off"><button id="sGo">SEND</button></div>
+    </div><div class="modui" id="modui"></div>`;
+  const log = $("evlog");
+  log.innerHTML = (RECENT[name] || []).map(evLine).join("") || "";
+  log.scrollTop = log.scrollHeight;
+  const fn = msg => {
+    if (msg.module !== name) return;
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    log.insertAdjacentHTML("beforeend", evLine(msg));
+    while (log.childNodes.length > 600) log.removeChild(log.firstChild);
+    if (stick) log.scrollTop = log.scrollHeight;
+  };
+  LISTEN.add(fn);
+  liveOff = () => LISTEN.delete(fn);
+  $("sGo").onclick = async () => {
+    try { await sendTo(name, $("sCh").value.trim(), $("sTx").value); toast("sent"); buzz(10); }
+    catch (e) { toast(e.message, true); }
+  };
+  if (m && m.ui) loadModuleUi(name);
+}
+async function loadModuleUi(name) {
+  try {
+    const mod = await import(`/m/${encodeURIComponent(name)}/ui.js?v=${Date.now()}`);
+    if (OPEN !== name || !$("modui")) return;
+    const subs = [];
+    const api = {
+      el: $("modui"), module: name, toast,
+      state: () => S && S.modules.find(x => x.name === name),
+      send: (ch, data) => sendTo(name, ch, data),
+      on: (ch, f) => { const g = msg => { if (msg.module === name && (ch === "*" || msg.channel === ch)) f(msg); }; LISTEN.add(g); subs.push(g); return () => LISTEN.delete(g); },
+      recent: () => (RECENT[name] || []).slice(),
+    };
+    const inst = (mod.mount || mod.default)(api) || {};
+    modUi = { inst, subs };
+  } catch (e) { $("modui").innerHTML = `<div class="log" style="color:var(--red)">module ui failed: ${esc(e.message)}</div>`; }
+}
+function unmountLive() {
+  if (liveOff) { liveOff(); liveOff = null; }
+  if (modUi) {
+    for (const g of modUi.subs) LISTEN.delete(g);
+    try { modUi.inst.destroy && modUi.inst.destroy(); } catch (e) {}
+    modUi = null;
+  }
 }
 
 /* ------------------------------------------------ polling */
@@ -309,6 +422,7 @@ async function poll() {
   renderTop(); renderMods(); renderSheet(); renderDev();
 }
 setInterval(() => { if (!document.hidden) poll(); }, 1000);
+connectEvents();
 
 /* ------------------------------------------------ events */
 document.addEventListener("click", e => {
@@ -317,7 +431,7 @@ document.addEventListener("click", e => {
   const c = e.target.closest(".chip");
   if (c) { CAT = c.dataset.c; renderMods(); return; }
   const card = e.target.closest(".card");
-  if (card) { OPEN = card.dataset.m; $("sheet").classList.remove("hidden"); renderSheet(); buzz(8); return; }
+  if (card) { openSheet(card.dataset.m); buzz(8); return; }
   if (e.target.id === "sheet") closeSheet();
 });
 function showTab(t) {

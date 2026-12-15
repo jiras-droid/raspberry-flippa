@@ -31,6 +31,7 @@ mkdir -p "$DEV/modules/hello-stub"
 ${CC:-cc} -O2 -fPIC -shared -fvisibility=hidden -I"$ROOT/core/include" \
   -o "$DEV/modules/hello-stub/module.so" "$ROOT"/libvipera/modules/system/hello-stub/src/*.c
 cp "$ROOT/libvipera/modules/system/hello-stub/manifest.toml" "$DEV/modules/hello-stub/"
+cp -r "$ROOT/libvipera/modules/system/hello-stub/web" "$DEV/modules/hello-stub/"
 printf '[http]\nenabled = true\nport = %d\n[watchdog]\nstop_grace_s = 1\n' $((20000 + RANDOM % 20000)) > "$DEV/config/vipera.conf"
 
 "$BUILD/vipera" --dev "$DEV" --no-ui &
@@ -74,6 +75,30 @@ if command -v curl >/dev/null; then
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/../etc/passwd")
   [ "$code" = 404 ] || fail "path traversal not blocked ($code)"
   curl -fsS -X POST "http://127.0.0.1:$PORT/api/key/down" | grep -q OK || fail "key inject"
+fi
+echo "== data channel: Pi -> phone (SSE) and phone -> Pi (send)"
+if command -v curl >/dev/null; then
+  U="http://127.0.0.1:$PORT"
+  curl -fsS "$U/m/hello-stub/ui.js" | grep -q 'export function mount' || fail "module ui.js not served"
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U/m/hello-stub/..%2Fmanifest.toml")
+  [ "$code" = 404 ] || fail "module file traversal not blocked ($code)"
+  grep -q '"name":"hello-stub"[^}]*"ui":true' <(curl -fsS "$U/api/state.json") || fail "state.json ui flag"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary x "$U/api/send/hello-stub/ping")
+  [ "$code" = 409 ] || fail "send to stopped module should be 409 ($code)"
+  curl -sN --max-time 4 "$U/api/events" > "$DEV/events.txt" &
+  CURL=$!
+  sleep 0.3
+  ctl start hello-stub >/dev/null; wait_state hello-stub RUNNING
+  curl -fsS -X POST --data-binary 'abc' "$U/api/send/hello-stub/ping" | grep -q OK || fail "send"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary x "$U/api/send/hello-stub/BAD!")
+  [ "$code" = 400 ] || fail "bad channel name accepted ($code)"
+  wait $CURL || true
+  grep -q '^event: hello' "$DEV/events.txt" || fail "no SSE hello"
+  grep -q '"m":"hello-stub","ch":"pong".*"b64":"YWJj"' "$DEV/events.txt" || { cat "$DEV/events.txt"; fail "no pong echo"; }
+  grep -q '"ch":"hello".*"b64":"c3RlcCAx' "$DEV/events.txt" || { cat "$DEV/events.txt"; fail "no hello step event"; }
+  grep -q '^event: state' "$DEV/events.txt" || fail "no state event"
+  echo "   ping -> pong round trip OK"
+  ctl stop hello-stub >/dev/null; wait_state hello-stub EXITED_OK
 fi
 echo "== rescan picks up a new module without restart"
 mkdir -p "$DEV/modules/late"; cp "$DEV/modules/ok/module.so" "$DEV/modules/late/"

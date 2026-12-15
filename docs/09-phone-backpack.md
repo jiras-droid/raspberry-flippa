@@ -63,11 +63,15 @@ Served by the core itself from `/usr/share/vipera/web/` (source: [`core/web/`](.
 - **SNAKE**: full Snake game. Swipe on the board or use the d-pad. It speeds up as you eat, vibrates on eat/crash, and keeps your best score on the phone.
 - **DEVICE**: uptime, CPU temp, RAM, IPs, firmware version, safe-mode flag, *rescan* / *stop all*, a **remote d-pad** that presses the device's own buttons (useful when it does have a screen), and the access token.
 
-The app polls `GET /api/state.json` once a second. Every action is one `POST /api/...` call, the same command set as `viperactl` (see [section 3](03-core-daemon.md#http-mirror-optional)).
+Every module's detail sheet also has a **DATA LINK** console: messages the module publishes appear live (as text, or hex for binary), and you can send text to the module on any channel. If the module ships phone-side code (`web/ui.js`), its own UI appears below the console. That is how the Pi stays a lean receiver/outputter while the phone does the processing. See [section 10](10-pi-phone-split.md).
+
+![data link](img/phone-datalink.png)
+
+The app polls `GET /api/state.json` once a second and keeps one `GET /api/events` stream open for live module data and instant state changes. Every action is one `POST /api/...` call, the same command set as `viperactl` (see [section 3](03-core-daemon.md#http-mirror-optional)).
 
 ## Security notes
 
-- The hotspot is WPA2 protected, and every `/api/` call needs the token (`X-Vipera-Token` header). The page itself and `/api/ping` are public.
+- The hotspot is WPA2 protected, and every `/api/` call needs the token (`X-Vipera-Token` header, or `?token=` for the event stream, because browsers can't set headers on `EventSource`). The page itself, module `web/` files and `/api/ping` are public, so never put secrets in `ui.js`.
 - HTTP is not encrypted. Anyone **on the same Wi-Fi** who can sniff traffic could read the token. On the Pi's own WPA2 hotspot that is only people who know the hotspot password. Avoid enabling `bind = "0.0.0.0"` on untrusted networks.
 - Change the token: edit `/data/config/vipera.conf`, then `sudo systemctl restart vipera`, and open `http://10.42.0.1/?token=NEW` on the phone.
 

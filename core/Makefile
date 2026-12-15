@@ -12,8 +12,8 @@ BUILD   ?= build
 VIPERA_VERSION := $(shell sed -n 's/.*VIPERA_VERSION "\(.*\)"/\1/p' src/core.h)
 
 HAL_SRC  := $(wildcard src/hal/*.c)
-CORE_SRC := src/main.c src/modmgr.c src/ui.c src/server.c src/cmd.c src/conf.c src/log.c src/util.c
-RUN_SRC  := src/runner.c src/conf.c $(HAL_SRC)
+CORE_SRC := src/main.c src/modmgr.c src/ui.c src/server.c src/cmd.c src/conf.c src/log.c src/util.c src/b64.c
+RUN_SRC  := src/runner.c src/conf.c src/b64.c $(HAL_SRC)
 
 all: $(BUILD)/vipera $(BUILD)/vipera-runner $(BUILD)/viperactl
 

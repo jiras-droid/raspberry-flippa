@@ -26,9 +26,11 @@ typedef struct {
     int  progress;
     char status_text[64];
     pid_t pid;
-    int  fd;
-    char rbuf[1024];
+    int  fd;                    /* status pipe from the runner (fd 3 there) */
+    int  in_fd;                 /* data pipe to the runner (fd 4 there)     */
+    char *rbuf;                 /* line buffer, allocated while running     */
     size_t rlen;
+    int  has_ui;                /* <dir>/web/ui.js exists (phone-side code) */
     double t_start, t_last_hb, t_stop_req;
     int  kill_reason;           /* 0 none, 1 watchdog, 2 stop-grace */
     int  exit_rc, crashes;
@@ -51,6 +53,13 @@ void        mm_handle_fd(int fd);
 void        mm_reap(void);
 void        mm_tick(void);              /* watchdog, call every ~250 ms */
 int         mm_take_changed(void);      /* UI redraw flag */
+int         mm_take_changed_ev(void);   /* same, separate flag for the phone event stream */
+/* send one message to a running module's VP_RECV queue.
+ * 0, -ENOENT, -ESRCH (not running), -EINVAL (channel), -EMSGSIZE, -EAGAIN (queue full) */
+int         mm_send(const char *name, const char *channel, const void *data, size_t len);
+/* called for every VP_PUBLISH: payload stays base64 (passed straight to SSE) */
+typedef void (*mm_publish_hook_t)(const char *module, const char *channel, const char *b64);
+void        mm_set_publish_hook(mm_publish_hook_t fn);
 const char *mm_state_name(vp_state_t s);
 const char *mm_state_short(vp_state_t s);
 #endif

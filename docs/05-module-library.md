@@ -10,6 +10,7 @@ libvipera/
 │           ├── manifest.toml      contract metadata (docs/04-plugin-abi.md)
 │           ├── src/               *.c -> module.so
 │           ├── tests/             host-side tests (no Pi needed)
+│           ├── web/ui.js          optional phone-side code (docs/10-pi-phone-split.md)
 │           ├── README.md
 │           └── build.mk           per-module sources / CFLAGS / libs
 ├── mk/
@@ -34,7 +35,7 @@ libvipera/
 ./build.sh --index          # only regenerate index.toml
 ```
 
-Output per module: `out/<name>/{module.so, manifest.toml, README.md}` (the **bundle**) and `out/<name>-<version>.tar.gz`. Modules are linked with `-Wl,-z,defs`, so a missing symbol fails at build time, not on the device. They are built with `-fvisibility=hidden`, so only `vp_module_get` is exported.
+Output per module: `out/<name>/{module.so, manifest.toml, README.md, web/}` (the **bundle**) and `out/<name>-<version>.tar.gz`. Modules are linked with `-Wl,-z,defs`, so a missing symbol fails at build time, not on the device. They are built with `-fvisibility=hidden`, so only `vp_module_get` is exported.
 
 ## `index.toml`
 

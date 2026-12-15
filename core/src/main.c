@@ -281,6 +281,7 @@ int main(int argc, char **argv)
                 (void)r;
                 mm_tick();
                 ui_tick();
+                server_tick();
                 double t = now_s();
                 if (wd_interval > 0 && t - wd_last >= wd_interval) { sd_notify_msg("WATCHDOG=1"); wd_last = t; }
                 if (!g_bootcount_reset_done && t - started > 60) {

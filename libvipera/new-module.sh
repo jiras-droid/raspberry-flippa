@@ -38,6 +38,10 @@ sed -e "s/hello-stub/$NAME/g" -e "s/hello_stub/$IDENT/g" -e "s/hello %d/$NAME %d
 sed -e "s/hello-stub/$NAME/g" -e "s/hello_stub/$IDENT/g" \
     "$TEMPLATE/tests/test_hello_stub.c" > "$DST/tests/test_$IDENT.c"
 cp "$TEMPLATE/build.mk" "$DST/build.mk"
+# phone-side code (runs in the phone browser); delete web/ if you don't need it
+mkdir -p "$DST/web"
+sed -e "s/hello-stub/$NAME/g" -e "s/HELLO-STUB/$(echo "$NAME" | tr a-z A-Z)/g" \
+    "$TEMPLATE/web/ui.js" > "$DST/web/ui.js"
 
 cat > "$DST/manifest.toml" <<M
 # $NAME - module manifest. See docs/04-plugin-abi.md for every field.

@@ -17,7 +17,7 @@ HOST=${VIPERA_HOST:-vipera.local}
 USER_=${VIPERA_USER:-vipera}
 PORT=${VIPERA_PORT:-22}
 SSH=(ssh -p "$PORT" -o ConnectTimeout=8 "$USER_@$HOST")
-SCP=(scp -q -P "$PORT" -o ConnectTimeout=8)
+SCP=(scp -q -r -P "$PORT" -o ConnectTimeout=8)
 REMOTE=/data/modules
 
 usage() { sed -n '2,14p' "$0"; exit 2; }

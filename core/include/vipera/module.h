@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 #define VP_ABI_MAJOR 1
-#define VP_ABI_MINOR 0
+#define VP_ABI_MINOR 1   /* 1: publish/recv data channel */
 
 /* Name of the single symbol every module.so must export. */
 #define VP_MODULE_SYMBOL "vp_module_get"
@@ -124,8 +124,27 @@ typedef struct vp_host_api {
      * manifest's [permissions].caps; missing cap -> VP_ERR_PERM. */
     const vp_hal_api_t *hal;
 
+    /* ---- Data channel to the phone (and any other subscriber) ----------
+     * The Pi is the receiver/outputter; the phone can do the heavy
+     * processing, display and storage. A "channel" is a short name you pick,
+     * [a-z0-9._-], max 31 chars, e.g. "raw", "decoded", "spectrum".
+     *
+     * publish: send one binary-safe message (max VP_PUBLISH_MAX bytes) to
+     *   everyone subscribed (phone app via GET /api/events). Non-blocking;
+     *   if nobody listens it is simply dropped. Returns 0 or -EMSGSIZE/-EINVAL.
+     * recv: take one message the phone sent to this module
+     *   (POST /api/send/<module>/<channel>). Waits up to timeout_ms
+     *   (0 = just check). Fills channel (>= 32 bytes) and buf; returns the
+     *   payload length, -EAGAIN if nothing arrived, -EMSGSIZE if buf is too
+     *   small (that message is dropped). Safe to call from any thread. */
+    int (*publish)(const char *channel, const void *data, size_t len);
+    int (*recv)(char *channel, void *buf, size_t buflen, int timeout_ms);
+
     /* --- append new fields below this line, bump VP_ABI_MINOR --- */
 } vp_host_api_t;
+
+#define VP_PUBLISH_MAX  (32 * 1024)
+#define VP_CHANNEL_MAX  32
 
 /* ---- What a module gives to the core -------------------------------------- */
 typedef struct vp_module_desc {
@@ -157,6 +176,12 @@ static const vp_host_api_t *vp_host __attribute__((unused));
 #define VP_HEARTBEAT()        do { if (vp_host) vp_host->heartbeat(); } while (0)
 #define VP_SHOULD_STOP()      (vp_host ? vp_host->should_stop() : 0)
 #define VP_HAL()              (vp_host ? vp_host->hal : (const vp_hal_api_t *)0)
+/* data channel (ABI minor >= 1); -ENOSYS on an older core */
+#define VP_HAS_DATA_CHANNEL() \
+    (vp_host && vp_host->struct_size >= offsetof(vp_host_api_t, recv) + sizeof(void *) && vp_host->recv)
+#define VP_PUBLISH(ch, data, len) (VP_HAS_DATA_CHANNEL() ? vp_host->publish((ch), (data), (len)) : -ENOSYS)
+#define VP_PUBLISH_STR(ch, str)   VP_PUBLISH((ch), (str), __builtin_strlen(str))
+#define VP_RECV(ch, buf, len, ms) (VP_HAS_DATA_CHANNEL() ? vp_host->recv((ch), (buf), (len), (ms)) : -ENOSYS)
 
 /*
  * VP_MODULE_DEFINE(name, version, init, run, stop, status, cleanup)

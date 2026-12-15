@@ -6,7 +6,8 @@
  * hangs, only this process dies; the core's watchdog handles the rest.
  *
  *   usage: vipera-runner <path/to/module.so>
- *   env:   VIPERA_STATUS_FD, VIPERA_MODULE_NAME, VIPERA_CAPS, VIPERA_DATA_DIR
+ *   env:   VIPERA_STATUS_FD, VIPERA_INPUT_FD, VIPERA_MODULE_NAME, VIPERA_CAPS,
+ *          VIPERA_DATA_DIR
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -26,6 +27,7 @@
 #include "hal/hal_internal.h"
 #include "conf.h"
 #include "ipc.h"
+#include "b64.h"
 
 static int g_fd = 2;
 static atomic_int g_stop, g_done;
@@ -36,6 +38,18 @@ static char g_name[64], g_data[256];
 static char g_paths[4][384];
 static conf_t *g_modconf;
 static pthread_mutex_t g_conf_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static pthread_mutex_t g_wlock = PTHREAD_MUTEX_INITIALIZER;
+
+/* write a whole buffer; lines may be larger than PIPE_BUF, so keep writing */
+static void write_all(const char *p, size_t n)
+{
+    while (n) {
+        ssize_t w = write(g_fd, p, n);
+        if (w < 0) { if (errno == EINTR) continue; return; }
+        p += w; n -= (size_t)w;
+    }
+}
 
 static void emit(const char *fmt, ...)
 {
@@ -48,8 +62,125 @@ static void emit(const char *fmt, ...)
     if (n > (int)sizeof buf - 2) n = sizeof buf - 2;
     for (int i = 0; i < n; i++) if (buf[i] == '\n' || buf[i] == '\r') buf[i] = ' ';
     buf[n++] = '\n';
-    ssize_t w = write(g_fd, buf, (size_t)n);
-    (void)w;
+    pthread_mutex_lock(&g_wlock);
+    write_all(buf, (size_t)n);
+    pthread_mutex_unlock(&g_wlock);
+}
+
+/* ---- data channel ------------------------------------------------------ */
+static int channel_ok(const char *ch)
+{
+    size_t n = ch ? strlen(ch) : 0;
+    if (n == 0 || n >= VP_CHANNEL_MAX) return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = ch[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+static int h_publish(const char *ch, const void *data, size_t len)
+{
+    if (!channel_ok(ch) || (!data && len)) return VP_ERR_INVAL;
+    if (len > VP_PUBLISH_MAX) return -EMSGSIZE;
+    size_t cap = 4 + VP_CHANNEL_MAX + b64_enc_len(len) + 3;
+    char *line = malloc(cap);
+    if (!line) return VP_ERR_NOMEM;
+    int h = snprintf(line, cap, "PUB %s ", ch);
+    size_t e = b64_encode(data, len, line + h);
+    line[h + e] = '\n';
+    pthread_mutex_lock(&g_wlock);
+    write_all(line, (size_t)h + e + 1);
+    pthread_mutex_unlock(&g_wlock);
+    free(line);
+    return VP_OK;
+}
+
+#define INQ_MAX 64
+typedef struct { char ch[VP_CHANNEL_MAX]; unsigned char *data; size_t len; } inmsg_t;
+static inmsg_t g_inq[INQ_MAX];
+static int g_inq_head, g_inq_n;
+static pthread_mutex_t g_inq_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_inq_cond;
+static int g_in_fd = -1;
+
+static void inq_push(const char *ch, unsigned char *data, size_t len)
+{
+    pthread_mutex_lock(&g_inq_lock);
+    if (g_inq_n == INQ_MAX) {                       /* full: drop the oldest */
+        free(g_inq[g_inq_head].data);
+        g_inq_head = (g_inq_head + 1) % INQ_MAX;
+        g_inq_n--;
+    }
+    inmsg_t *m = &g_inq[(g_inq_head + g_inq_n) % INQ_MAX];
+    snprintf(m->ch, sizeof m->ch, "%s", ch);
+    m->data = data;
+    m->len = len;
+    g_inq_n++;
+    pthread_cond_signal(&g_inq_cond);
+    pthread_mutex_unlock(&g_inq_lock);
+}
+
+/* reads "IN <ch> <b64>" lines from the core */
+static void *input_thread(void *arg)
+{
+    (void)arg;
+    size_t cap = VP_IPC_DATA_LINE_MAX, len = 0;
+    char *buf = malloc(cap + 1);
+    if (!buf) return NULL;
+    for (;;) {
+        ssize_t r = read(g_in_fd, buf + len, cap - len);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        len += (size_t)r;
+        buf[len] = 0;
+        char *s = buf, *nl;
+        while ((nl = memchr(s, '\n', len - (size_t)(s - buf)))) {
+            *nl = 0;
+            char *ch = s + 3, *sp;
+            if (!strncmp(s, "IN ", 3) && (sp = strchr(ch, ' '))) {
+                *sp = 0;
+                size_t bl = strlen(sp + 1);
+                unsigned char *d = malloc(bl / 4 * 3 + 4);
+                long n = d ? b64_decode(sp + 1, bl, d, bl / 4 * 3 + 4) : -1;
+                if (n >= 0 && channel_ok(ch)) inq_push(ch, d, (size_t)n);
+                else free(d);
+            }
+            s = nl + 1;
+        }
+        len -= (size_t)(s - buf);
+        memmove(buf, s, len);
+        if (len >= cap) len = 0;                    /* overlong line: drop */
+    }
+    free(buf);
+    return NULL;
+}
+
+static int h_recv(char *ch, void *buf, size_t buflen, int timeout_ms)
+{
+    if (!ch || (!buf && buflen)) return VP_ERR_INVAL;
+    pthread_mutex_lock(&g_inq_lock);
+    if (g_inq_n == 0 && timeout_ms > 0) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        ts.tv_sec += timeout_ms / 1000;
+        ts.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+        while (g_inq_n == 0 && !atomic_load(&g_stop))
+            if (pthread_cond_timedwait(&g_inq_cond, &g_inq_lock, &ts) == ETIMEDOUT) break;
+    }
+    if (g_inq_n == 0) { pthread_mutex_unlock(&g_inq_lock); return -EAGAIN; }
+    inmsg_t m = g_inq[g_inq_head];
+    g_inq_head = (g_inq_head + 1) % INQ_MAX;
+    g_inq_n--;
+    pthread_mutex_unlock(&g_inq_lock);
+    snprintf(ch, VP_CHANNEL_MAX, "%s", m.ch);
+    int rc;
+    if (m.len > buflen) rc = -EMSGSIZE;
+    else { if (m.len) memcpy(buf, m.data, m.len); rc = (int)m.len; }
+    free(m.data);
+    return rc;
 }
 
 /* ---- host API given to the module ------------------------------------ */
@@ -85,6 +216,7 @@ static vp_host_api_t g_host = {
     .struct_size = sizeof(vp_host_api_t),
     .log = h_log, .progress = h_progress, .heartbeat = h_heartbeat,
     .should_stop = h_should_stop, .path = h_path, .config_get = h_config_get,
+    .publish = h_publish, .recv = h_recv,
 };
 
 static void *run_thread(void *arg)
@@ -125,6 +257,12 @@ int main(int argc, char **argv)
     snprintf(g_data, sizeof g_data, "%s", (e = getenv(VP_ENV_DATA)) ? e : "/data");
     g_host.hal = hal_build(hal_caps_parse(getenv(VP_ENV_CAPS)));
 
+    pthread_condattr_t ca;
+    pthread_condattr_init(&ca);
+    pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+    pthread_cond_init(&g_inq_cond, &ca);
+    if ((e = getenv(VP_ENV_INPUT_FD))) g_in_fd = atoi(e);
+
     snprintf(g_paths[VP_PATH_MODULE_DIR], sizeof g_paths[0], "%s/modules/%s", g_data, g_name);
     snprintf(g_paths[VP_PATH_CAPTURES],   sizeof g_paths[0], "%s/captures/%s", g_data, g_name);
     snprintf(g_paths[VP_PATH_CONFIG],     sizeof g_paths[0], "%s/config/modules/%s", g_data, g_name);
@@ -137,6 +275,11 @@ int main(int argc, char **argv)
     sigaddset(&set, SIGTERM);
     sigaddset(&set, SIGINT);
     pthread_sigmask(SIG_BLOCK, &set, NULL);
+
+    if (g_in_fd >= 0) {
+        pthread_t it;
+        if (pthread_create(&it, NULL, input_thread, NULL) == 0) pthread_detach(it);
+    }
 
     void *so = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!so) {
@@ -191,6 +334,9 @@ int main(int argc, char **argv)
         if (sig > 0 && !atomic_load(&g_stop)) {
             atomic_store(&g_stop, 1);
             emit("STATE STOPPING");
+            pthread_mutex_lock(&g_inq_lock);
+            pthread_cond_broadcast(&g_inq_cond);      /* wake VP_RECV waiters */
+            pthread_mutex_unlock(&g_inq_lock);
             g_desc->stop(g_ctx);
         }
         vp_status_t st;

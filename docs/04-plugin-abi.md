@@ -109,7 +109,25 @@ VP_HEARTBEAT();                  // "still alive" only
 if (VP_SHOULD_STOP()) ...        // poll in every loop
 ```
 
-Under the hood the runner sends one line per event over a pipe (`LOG`, `PROG`, `STAT`, `HB`, `STATE`, `EXIT`; see `core/src/ipc.h`). The core turns those into UI state. Keep log lines short (they are truncated to ~400 chars) and don't log in tight loops.
+Under the hood the runner sends one line per event over a pipe (`LOG`, `PROG`, `STAT`, `HB`, `STATE`, `EXIT`, `PUB`; see `core/src/ipc.h`). The core turns those into UI state. Keep log lines short (they are truncated to ~400 chars) and don't log in tight loops.
+
+## Data channel to the phone
+
+ABI 1.1 adds a binary-safe message channel between a running module and the phone app. The Pi stays the receiver/outputter, and the phone does the heavy processing. See [section 10](10-pi-phone-split.md) for what belongs where.
+
+```c
+VP_PUBLISH("raw", buf, len);          // <= VP_PUBLISH_MAX (32 KB); never blocks; dropped if nobody listens
+VP_PUBLISH_STR("status", "{\"rssi\":-61}");
+char ch[VP_CHANNEL_MAX]; uint8_t in[512];
+int n = VP_RECV(ch, in, sizeof in, 100);   // wait up to 100 ms; n = bytes, -EAGAIN = nothing,
+                                            // -EMSGSIZE = too big for buf (dropped), -ENOSYS = core < 1.1
+```
+
+- Channel names: `[a-z0-9._-]`, 1–31 characters. Anything else returns `VP_ERR_INVAL`.
+- Both calls are thread-safe. `VP_RECV` wakes early when a stop is requested, so a `VP_RECV(..., 100)` loop can replace `usleep(100000)` without slowing down stop.
+- Wire format: the runner writes `PUB <ch> <base64>` up the status pipe (fd 3). The core writes `IN <ch> <base64>` down a second pipe (fd 4, `VIPERA_INPUT_FD`). The core passes the base64 straight through to `GET /api/events` (Server-Sent Events). The phone sends with `POST /api/send/<module>/<channel>` (raw body), which returns `409` if the module isn't running and `503` if its queue is full.
+- Phone side: put `web/ui.js` in the module folder. The phone app loads it into the module's sheet (`GET /m/<module>/ui.js`) and calls `mount(api)` with `api.on(ch, fn)`, `api.send(ch, data)`, `api.el` and more (see the hello-stub's `ui.js`).
+- Tests: `vp_test_push_input("ping", "hi", 2)` feeds `VP_RECV`; `vp_test_published("pong", "hi", 2)` checks what was published.
 
 ## Loader strategy
 
@@ -129,7 +147,7 @@ When to switch: in-process only makes sense for tiny, trusted, latency-critical 
 ## ABI versioning rules
 
 1. `VP_ABI_MAJOR` (currently **1**) changes only for breaking changes: reordering/removing fields, changing signatures or semantics. The core refuses modules with a different major; rebuild them.
-2. `VP_ABI_MINOR` (currently **0**) increments when fields are **appended** to the end of `vp_host_api_t` or `vp_hal_api_t`. Old modules never read the new fields, so they keep working.
+2. `VP_ABI_MINOR` (currently **1**: 1.1 added `publish`/`recv`) increments when fields are **appended** to the end of `vp_host_api_t` or `vp_hal_api_t`. Old modules never read the new fields, so they keep working.
 3. A module that wants a newer field checks first: `if (host->abi_minor >= 2) host->new_thing();` (or compare `struct_size`). The runner warns when a module was built against a newer minor than the core.
 4. Never reorder, remove, or change the type of an existing field within a major.
 5. Manifests may gain new optional keys at any time. Unknown keys are ignored, so old manifests stay valid.

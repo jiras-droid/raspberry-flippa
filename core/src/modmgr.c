@@ -7,12 +7,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "b64.h"
 #include "conf.h"
 #include "core.h"
 #include "ipc.h"
@@ -23,10 +25,15 @@
 
 static module_t g_mods[MM_MAX];
 static int g_n;
-static int g_changed = 1;
+static int g_changed = 1, g_changed_ev = 1;
+static mm_publish_hook_t g_pub_hook;
+#define RBUF_CAP (VP_IPC_DATA_LINE_MAX + 64)
+#define INPIPE_SZ (256 * 1024)
 
-static void changed(void) { g_changed = 1; }
+static void changed(void) { g_changed = 1; g_changed_ev = 1; }
 int mm_take_changed(void) { int c = g_changed; g_changed = 0; return c; }
+int mm_take_changed_ev(void) { int c = g_changed_ev; g_changed_ev = 0; return c; }
+void mm_set_publish_hook(mm_publish_hook_t fn) { g_pub_hook = fn; }
 int mm_count(void) { return g_n; }
 module_t *mm_at(int i) { return (i >= 0 && i < g_n) ? &g_mods[i] : NULL; }
 
@@ -115,6 +122,7 @@ static int load_manifest(module_t *m, const char *dir)
     char path[512];
     memset(m, 0, sizeof *m);
     m->fd = -1;
+    m->in_fd = -1;
     m->progress = -1;
     snprintf(m->dir, sizeof m->dir, "%s", dir);
     snprintf(path, sizeof path, "%s/manifest.toml", dir);
@@ -141,6 +149,8 @@ static int load_manifest(module_t *m, const char *dir)
 
     m->valid = 1;
     struct stat st;
+    snprintf(path, sizeof path, "%s/web/ui.js", dir);
+    m->has_ui = stat(path, &st) == 0;
     if (m->abi != VP_ABI_MAJOR) {
         m->valid = 0;
         snprintf(m->invalid_reason, sizeof m->invalid_reason,
@@ -268,11 +278,24 @@ int mm_start(const char *name, char *err, size_t errlen)
         }
     }
 
-    int p[2];
+    int p[2], in[2];
     if (pipe2(p, O_CLOEXEC) != 0) { snprintf(err, errlen, "pipe: %s", strerror(errno)); return -errno; }
+    if (pipe2(in, O_CLOEXEC) != 0) {
+        close(p[0]); close(p[1]);
+        snprintf(err, errlen, "pipe: %s", strerror(errno));
+        return -errno;
+    }
+    fcntl(in[1], F_SETPIPE_SZ, INPIPE_SZ);        /* best effort */
+    char *rbuf = malloc(RBUF_CAP + 1);
+    if (!rbuf) {
+        close(p[0]); close(p[1]); close(in[0]); close(in[1]);
+        snprintf(err, errlen, "out of memory");
+        return -ENOMEM;
+    }
     pid_t pid = fork();
     if (pid < 0) {
-        close(p[0]); close(p[1]);
+        close(p[0]); close(p[1]); close(in[0]); close(in[1]);
+        free(rbuf);
         snprintf(err, errlen, "fork: %s", strerror(errno));
         return -errno;
     }
@@ -283,7 +306,10 @@ int mm_start(const char *name, char *err, size_t errlen)
         sigset_t none;
         sigemptyset(&none);
         sigprocmask(SIG_SETMASK, &none, NULL);
-        dup2(p[1], 3);                         /* dup2 clears CLOEXEC */
+        /* move both ends above 9 first so dup2 to 3/4 can't clobber them */
+        int st_w = fcntl(p[1], F_DUPFD_CLOEXEC, 10), in_r = fcntl(in[0], F_DUPFD_CLOEXEC, 10);
+        dup2(st_w, 3);                         /* dup2 clears CLOEXEC */
+        dup2(in_r, 4);
         int nul = open("/dev/null", O_RDONLY);
         if (nul >= 0) dup2(nul, 0);
         char out[512];
@@ -296,6 +322,7 @@ int mm_start(const char *name, char *err, size_t errlen)
             setrlimit(RLIMIT_AS, &rl);
         }
         setenv(VP_ENV_STATUS_FD, "3", 1);
+        setenv(VP_ENV_INPUT_FD, "4", 1);
         setenv(VP_ENV_NAME, m->name, 1);
         setenv(VP_ENV_CAPS, m->caps, 1);
         setenv(VP_ENV_DATA, g_cfg.data_dir, 1);
@@ -304,9 +331,14 @@ int mm_start(const char *name, char *err, size_t errlen)
     }
     setpgid(pid, pid);
     close(p[1]);
+    close(in[0]);
     fcntl(p[0], F_SETFL, fcntl(p[0], F_GETFL) | O_NONBLOCK);
+    fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL) | O_NONBLOCK);
     m->pid = pid;
     m->fd = p[0];
+    m->in_fd = in[1];
+    free(m->rbuf);
+    m->rbuf = rbuf;
     m->rlen = 0;
     m->state = VP_STATE_STARTING;
     m->progress = -1;
@@ -336,6 +368,35 @@ int mm_stop(const char *name)
     return name && !n ? -ENOENT : n;
 }
 
+int mm_send(const char *name, const char *ch, const void *data, size_t len)
+{
+    module_t *m = mm_find(name);
+    if (!m) return -ENOENT;
+    if (m->in_fd < 0 || !(m->state == VP_STATE_RUNNING || m->state == VP_STATE_STARTING)) return -ESRCH;
+    size_t cl = ch ? strlen(ch) : 0;
+    if (cl == 0 || cl >= VP_CHANNEL_MAX || strspn(ch, "abcdefghijklmnopqrstuvwxyz0123456789._-") != cl)
+        return -EINVAL;
+    if (len > VP_PUBLISH_MAX) return -EMSGSIZE;
+    size_t need = 3 + cl + 1 + b64_enc_len(len) + 1;
+    /* only write whole lines: check free space in the pipe first */
+    int queued = 0, size = fcntl(m->in_fd, F_GETPIPE_SZ);
+    if (ioctl(m->in_fd, FIONREAD, &queued) != 0) queued = 0;
+    if (size > 0 && (size_t)queued + need > (size_t)size) return -EAGAIN;
+    char *line = malloc(need + 1);
+    if (!line) return -ENOMEM;
+    int h = snprintf(line, need + 1, "IN %s ", ch);
+    size_t e = b64_encode(data, len, line + h);
+    line[h + e] = '\n';
+    size_t off = 0, n = (size_t)h + e + 1;
+    while (off < n) {
+        ssize_t w = write(m->in_fd, line + off, n - off);
+        if (w < 0) { if (errno == EINTR) continue; break; }
+        off += (size_t)w;
+    }
+    free(line);
+    return off == n ? 0 : -EAGAIN;
+}
+
 static void handle_line(module_t *m, char *line)
 {
     m->t_last_hb = now_s();
@@ -360,13 +421,19 @@ static void handle_line(module_t *m, char *line)
         mod_log(m, lvl, end);
     } else if (!strncmp(line, "EXIT ", 5)) {
         m->exit_rc = atoi(line + 5);
+    } else if (!strncmp(line, "PUB ", 4)) {
+        char *ch = line + 4, *sp = strchr(ch, ' ');
+        if (!sp) return;
+        *sp = 0;
+        if (g_pub_hook) g_pub_hook(m->name, ch, sp + 1);
     }
 }
 
 static void drain(module_t *m)
 {
     for (;;) {
-        ssize_t r = read(m->fd, m->rbuf + m->rlen, sizeof m->rbuf - 1 - m->rlen);
+        if (!m->rbuf) return;
+        ssize_t r = read(m->fd, m->rbuf + m->rlen, RBUF_CAP - m->rlen);
         if (r <= 0) break;
         m->rlen += (size_t)r;
         m->rbuf[m->rlen] = 0;
@@ -374,7 +441,7 @@ static void drain(module_t *m)
         while ((nl = strchr(s, '\n'))) { *nl = 0; handle_line(m, s); s = nl + 1; }
         m->rlen = strlen(s);
         memmove(m->rbuf, s, m->rlen + 1);
-        if (m->rlen >= sizeof m->rbuf - 1) m->rlen = 0;   /* overlong line: drop */
+        if (m->rlen >= RBUF_CAP) m->rlen = 0;   /* overlong line: drop */
     }
 }
 
@@ -395,6 +462,10 @@ int mm_fill_pollfds(struct pollfd *p, int max)
 static void finish(module_t *m, int wstatus)
 {
     if (m->fd >= 0) { drain(m); close(m->fd); m->fd = -1; }
+    if (m->in_fd >= 0) { close(m->in_fd); m->in_fd = -1; }
+    free(m->rbuf);
+    m->rbuf = NULL;
+    m->rlen = 0;
     char msg[128];
     if (m->kill_reason == 1) {
         m->state = VP_STATE_TIMEOUT;

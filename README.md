@@ -35,6 +35,9 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 | 7 | [New-module checklist](docs/07-new-module-checklist.md) | the 10-step workflow for every module |
 | 8 | [Build, deploy, update, rollback](docs/08-build-deploy-update.md) | step by step, Windows-first |
 | 9 | [Backpack mode: phone control](docs/09-phone-backpack.md) | Pi hotspot, phone web app, ASCII snake boot, Snake game |
+| 10 | [Pi vs phone: who does what](docs/10-pi-phone-split.md) | data link (`VP_PUBLISH`/`VP_RECV`), phone-side `ui.js`, IR / Sub-GHz / SDR / NFC / CAN placement |
+
+**The Pi is the receiver/outputter, the phone is the brain.** Modules on the Pi handle the hardware and timing, then stream data to the phone with `VP_PUBLISH`. The phone decodes, displays and stores it (a module's `web/ui.js`), and sends commands back with `VP_RECV` ([section 10](docs/10-pi-phone-split.md)).
 
 **Backpack mode**: no screen needed. The Pi starts a WPA2 hotspot, and your phone opens `http://10.42.0.1` to get the module picker, live status/logs and a Snake game ([section 9](docs/09-phone-backpack.md)).
 

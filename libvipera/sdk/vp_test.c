@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -48,6 +49,79 @@ static int n_ue(const char *f) NOSYS()
 static int n_uh(const uint8_t *r, size_t n) NOSYS()
 static int n_pr(vp_power_t *o) NOSYS()
 
+/* ---- data channel mock -------------------------------------------------
+ * publish: printed and remembered (vp_test_published()).
+ * recv: served from a FIFO you fill with vp_test_push_input(). */
+#define MQ 32
+typedef struct { char ch[VP_CHANNEL_MAX]; unsigned char d[512]; size_t n; } tmsg_t;
+static tmsg_t g_in[MQ], g_out[MQ];
+static int g_in_n, g_out_n;
+static pthread_mutex_t g_mq = PTHREAD_MUTEX_INITIALIZER;
+
+static int m_publish(const char *ch, const void *d, size_t n)
+{
+    if (!ch || !*ch || strlen(ch) >= VP_CHANNEL_MAX) return VP_ERR_INVAL;
+    if (n > VP_PUBLISH_MAX) return -EMSGSIZE;
+    fprintf(stderr, "[pub] %s %zu bytes: %.*s\n", ch, n, (int)(n > 60 ? 60 : n), (const char *)d);
+    pthread_mutex_lock(&g_mq);
+    if (g_out_n < MQ) {
+        tmsg_t *m = &g_out[g_out_n++];
+        snprintf(m->ch, sizeof m->ch, "%s", ch);
+        m->n = n < sizeof m->d ? n : sizeof m->d;
+        memcpy(m->d, d, m->n);
+    }
+    pthread_mutex_unlock(&g_mq);
+    return VP_OK;
+}
+
+static int m_recv(char *ch, void *buf, size_t cap, int timeout_ms)
+{
+    for (int waited = 0;; waited += 10) {
+        pthread_mutex_lock(&g_mq);
+        if (g_in_n > 0) {
+            tmsg_t m = g_in[0];
+            memmove(g_in, g_in + 1, sizeof g_in[0] * (size_t)--g_in_n);
+            pthread_mutex_unlock(&g_mq);
+            snprintf(ch, VP_CHANNEL_MAX, "%s", m.ch);
+            if (m.n > cap) return -EMSGSIZE;
+            memcpy(buf, m.d, m.n);
+            return (int)m.n;
+        }
+        pthread_mutex_unlock(&g_mq);
+        if (waited >= timeout_ms || atomic_load(&g_stop)) return -EAGAIN;
+        usleep(10 * 1000);
+    }
+}
+
+void vp_test_push_input(const char *ch, const void *data, size_t len)
+{
+    pthread_mutex_lock(&g_mq);
+    if (g_in_n < MQ) {
+        tmsg_t *m = &g_in[g_in_n++];
+        snprintf(m->ch, sizeof m->ch, "%s", ch);
+        m->n = len < sizeof m->d ? len : sizeof m->d;
+        memcpy(m->d, data, m->n);
+    }
+    pthread_mutex_unlock(&g_mq);
+}
+
+int vp_test_published(const char *ch, const void *data, size_t len)
+{
+    int found = 0;
+    pthread_mutex_lock(&g_mq);
+    for (int i = 0; i < g_out_n && !found; i++)
+        found = !strcmp(g_out[i].ch, ch) && (!data || (g_out[i].n == len && !memcmp(g_out[i].d, data, len)));
+    pthread_mutex_unlock(&g_mq);
+    return found;
+}
+
+void vp_test_reset_channels(void)
+{
+    pthread_mutex_lock(&g_mq);
+    g_in_n = g_out_n = 0;
+    pthread_mutex_unlock(&g_mq);
+}
+
 static const vp_hal_api_t g_hal = {
     sizeof(vp_hal_api_t), n_gr, n_hi, n_h, n_h, n_so, n_st, n_h, n_io, n_ix, n_h,
     n_uo, n_ur, n_uw, n_h, n_da, n_db, n_v, n_iw, n_ue, n_uh, n_v, n_pr,
@@ -55,6 +129,7 @@ static const vp_hal_api_t g_hal = {
 static const vp_host_api_t g_host = {
     VP_ABI_MAJOR, VP_ABI_MINOR, sizeof(vp_host_api_t),
     m_log, m_progress, m_hb, m_should_stop, m_path, m_cfg, &g_hal,
+    m_publish, m_recv,
 };
 
 static void *runner(void *a) { g_rc = g_d->run(g_ctx); atomic_store(&g_done, 1); return NULL; }

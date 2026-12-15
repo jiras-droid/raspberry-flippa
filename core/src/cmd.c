@@ -78,7 +78,7 @@ static void cmd_json(sbuf_t *o)
         sb_printf(o, ",\"enabled\":%s,\"valid\":%s,\"reason\":", m->enabled ? "true" : "false",
                   m->valid ? "true" : "false");
         js(o, m->invalid_reason);
-        sb_printf(o, ",\"crashes\":%d,\"log\":[", m->crashes);
+        sb_printf(o, ",\"ui\":%s,\"crashes\":%d,\"log\":[", m->has_ui ? "true" : "false", m->crashes);
         for (int k = 0; k < m->log_n; k++) {
             int idx = (m->log_head - m->log_n + k + MM_LOG_LINES) % MM_LOG_LINES;
             if (k) sb_printf(o, ",");

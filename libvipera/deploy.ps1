@@ -37,8 +37,8 @@ function Deploy-One([string] $name) {
   if (-not (Test-Path (Join-Path $src "module.so"))) { throw "not built: $src (run build.sh $name)" }
   Write-Host "== deploy $name -> ${Target}:$Remote/$name"
   Invoke-Remote "rm -rf $Remote/.incoming-$name && mkdir -p $Remote/.incoming-$name $Remote/.backup"
-  $files = Get-ChildItem -File $src | ForEach-Object { $_.FullName }
-  & scp -q -P $Port -o ConnectTimeout=8 @files "${Target}:$Remote/.incoming-$name/"
+  $files = Get-ChildItem $src | ForEach-Object { $_.FullName }   # files + web/ folder
+  & scp -q -r -P $Port -o ConnectTimeout=8 @files "${Target}:$Remote/.incoming-$name/"
   if ($LASTEXITCODE -ne 0) { throw "scp failed" }
   Invoke-Remote ("set -e; viperactl stop $name >/dev/null 2>&1 || true; sleep 1; " +
     "if [ -d $Remote/$name ]; then rm -rf $Remote/.backup/$name; mv $Remote/$name $Remote/.backup/$name; fi; " +

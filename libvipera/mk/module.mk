@@ -18,12 +18,13 @@ CFLAGS   ?= -O2 -g
 BASEFLAGS = -std=gnu11 -Wall -Wextra -Wno-unused-parameter -I$(VIPERA_INCLUDE) -I$(MODULE_DIR)/src $(MODULE_CFLAGS)
 
 # -z defs: fail at build time on undefined symbols instead of at dlopen time
-$(OUT)/module.so: $(MODULE_SRCS) $(MODULE_DIR)/build.mk $(MODULE_DIR)/manifest.toml
+$(OUT)/module.so: $(MODULE_SRCS) $(MODULE_DIR)/build.mk $(MODULE_DIR)/manifest.toml $(wildcard $(MODULE_DIR)/web/*)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(BASEFLAGS) -fPIC -shared -fvisibility=hidden -Wl,-z,defs \
 	    -o $@ $(MODULE_SRCS) $(MODULE_LDLIBS) -lpthread
 	cp $(MODULE_DIR)/manifest.toml $(OUT)/manifest.toml
 	@[ -f $(MODULE_DIR)/README.md ] && cp $(MODULE_DIR)/README.md $(OUT)/ || true
+	@rm -rf $(OUT)/web; [ -d $(MODULE_DIR)/web ] && cp -r $(MODULE_DIR)/web $(OUT)/web || true
 
 # Host-side unit test: links module sources with the mock host (sdk/vp_test.c)
 TEST_SRCS := $(wildcard $(MODULE_DIR)/tests/*.c)
