@@ -1,0 +1,48 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie        # same glibc as the device image
+    steps:
+      - name: Toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates make gcc libc6-dev \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross curl file shellcheck
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Core - native build + integration tests (start/exit/crash/watchdog/stop/http/rescan)
+        run: make -C core test
+
+      - name: libfz - host-side module tests
+        run: cd libfz && ./build.sh --test
+
+      - name: Cross-compile core for Pi 4 (aarch64)
+        run: |
+          make -C core CROSS=aarch64-linux-gnu- BUILD=build-arm64 dist
+          file core/build-arm64/flippa core/build-arm64/flippa-runner
+
+      - name: Cross-compile modules for Pi 4 (aarch64)
+        run: |
+          cd libfz && CROSS=aarch64-linux-gnu- ./build.sh
+          file out/*/module.so
+          git diff --exit-code index.toml || (echo "index.toml is stale: run ./build.sh --index and commit" && exit 1)
+
+      - name: Lint shell scripts
+        run: |
+          shellcheck -S warning libfz/*.sh libfz/mk/toml.sh tools/*.sh image/*.sh \
+            image/stage-flippa/01-flippa/files/flippa-firstboot \
+            image/stage-flippa/01-flippa/files/flippa-recovery core/tests/run-tests.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flippa-arm64
+          path: |
+            core/build-arm64/flippa-core-*.tar.gz
+            libfz/out/*.tar.gz

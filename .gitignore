@@ -1,0 +1,9 @@
+core/build/
+core/build-*/
+libfz/out/
+image/work/
+image/out/
+*.o
+*.so
+*.img
+*.img.xz

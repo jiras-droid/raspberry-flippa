@@ -1,0 +1,14 @@
+[Unit]
+Description=flippa first boot: grow /data, create layout, persist device identity
+ConditionPathExists=!/data/.flippa-firstboot-done
+RequiresMountsFor=/data
+After=local-fs.target regenerate_ssh_host_keys.service
+Before=flippa.service ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/flippa-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

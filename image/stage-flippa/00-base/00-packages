@@ -1,0 +1,9 @@
+ssh sudo less nano
+avahi-daemon
+network-manager wpasupplicant firmware-brcm80211 raspberrypi-net-mods rfkill
+raspberrypi-sys-mods raspi-utils rpi-eeprom
+initramfs-tools overlayroot
+cloud-guest-utils e2fsprogs dosfstools
+console-setup kbd
+gpiod i2c-tools
+ca-certificates curl

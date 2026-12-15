@@ -1,0 +1,69 @@
+# raspberry-flippa
+
+My own firmware for a DIY Flipper-style multi-tool on a **Raspberry Pi 4 Model B (1 GB)**.
+
+This repo is the **foundation only**: a minimal read-only Linux image, a core daemon written in C with a module manager, a HAL of stubs, a button/LCD menu with an optional HTTP mirror, a stable plugin ABI, a module library skeleton (`libfz`) and the build/deploy pipeline. **It contains no functional modules**: no RF, RFID, Wi-Fi, BadUSB or network tools. One empty `hello-stub` proves the plugin path end to end. Real modules get dropped in later without touching the core.
+
+The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Flipper clone.
+
+```
+┌──────────────── Raspberry Pi 4 ────────────────┐
+│ /boot/firmware   config.txt: SPI, I²C, UART, OTG │
+│ / (read-only, overlayroot)                       │
+│   systemd ─► flippa (core, C)                    │
+│               ├ Module Manager ─ scans /data/modules
+│               ├ UI on tty1 (LCD/HDMI) + evdev keys
+│               ├ ctl socket (flippactl) + HTTP    │
+│               └ watchdog ─► flippa-runner ─► module.so (isolated process)
+│                                  └ HAL (stubs: GPIO SPI I²C UART display input USB power)
+│ /data (rw)   modules/ captures/ config/ logs/    │
+│ /recovery    factory core, previous core, factory modules
+└─────────────────────────────────────────────────┘
+```
+
+## The guide
+
+| # | Section | |
+|---|---|---|
+| 1 | [Core hardware BOM](docs/01-hardware-bom.md) | what to buy now, future module hardware, 3.3 V and OTG notes |
+| 2 | [Base OS image](docs/02-base-os-image.md) | why pi-gen, partitions, read-only root, building the `.img` |
+| 3 | [Core firmware daemon](docs/03-core-daemon.md) | why C, process model, HAL, UI, HTTP, watchdog/failure handling |
+| 4 | [Plugin ABI / module contract](docs/04-plugin-abi.md) | entry points, manifest schema, ownership, errors, loader, versioning |
+| 5 | [Module library skeleton](docs/05-module-library.md) | `libfz/` layout, `build.sh`, `index.toml`, `deploy.sh`, `new-module.sh` |
+| 6 | [Empty reference stub](docs/06-stub-module.md) | `hello-stub` |
+| 7 | [New-module checklist](docs/07-new-module-checklist.md) | the 10-step workflow for every module |
+| 8 | [Build, deploy, update, rollback](docs/08-build-deploy-update.md) | step by step, Windows-first |
+
+## Quick start (Windows + WSL2)
+
+```bash
+# in Ubuntu (WSL2)
+sudo apt install -y git make gcc gcc-aarch64-linux-gnu
+git clone https://github.com/jiras-droid/raspberry-flippa ~/raspberry-flippa && cd ~/raspberry-flippa
+make -C core test                      # build + integration tests on the PC
+nano image/flippa-image.conf           # set FIRST_USER_PASS (+ SSH key, Wi-Fi)
+./image/build-image.sh                 # needs Docker Desktop; or use the "image" GitHub Action
+```
+
+Flash `image/out/raspberry-flippa-*.img` with Raspberry Pi Imager ("Use custom"), boot, then `ssh flippa@flippa.local` → `flippactl start hello-stub`.
+
+## Repo layout
+
+```
+core/            C daemon: flippa, flippa-runner, flippactl, HAL stubs, ABI headers, tests
+  include/flippa/  module.h + hal.h  <- the plugin ABI
+libfz/           module library: modules/<category>/<name>/, build.sh, deploy.sh(.ps1), new-module.sh, index.toml
+image/           pi-gen stage, image config, build-image.sh, finalize-image.sh
+tools/           cross-build.sh + Dockerfile (Debian trixie aarch64 toolchain)
+docs/            the guide
+.github/         ci.yml (tests + cross-compile on every push), image.yml (manual image build)
+```
+
+## Status
+
+| Piece | State |
+|---|---|
+| Core daemon, runner, watchdog, module manager, UI, HTTP, flippactl | working; tested on x86 by CI and cross-compiled for aarch64 |
+| HAL | interfaces only, every call returns `-ENOSYS` |
+| hello-stub | working |
+| OS image build | scripted; first real build + boot on hardware still to be confirmed |

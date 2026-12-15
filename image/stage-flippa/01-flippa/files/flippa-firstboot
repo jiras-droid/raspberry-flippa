@@ -1,0 +1,37 @@
+#!/bin/sh
+# Runs once (marker: /data/.flippa-firstboot-done).
+set -u
+. /etc/flippa/image.env
+log() { echo "flippa-firstboot: $*"; }
+
+# 1. Grow the /data partition (last on the card) to fill the SD card.
+SRC=$(findmnt -no SOURCE /data)
+if [ -n "$SRC" ]; then
+	PK=$(lsblk -no PKNAME "$SRC" | head -n1)
+	PN=$(cat "/sys/class/block/$(basename "$SRC")/partition")
+	log "growing $SRC (disk /dev/$PK partition $PN)"
+	growpart "/dev/$PK" "$PN" || log "growpart: nothing to do"
+	resize2fs "$SRC" || log "resize2fs failed"
+fi
+
+# 2. /data layout
+mkdir -p /data/modules /data/captures /data/config/modules /data/logs/modules \
+         /data/config/system-connections
+chown -R "$FLIPPA_USER:$FLIPPA_USER" /data/modules /data/captures /data/config/modules
+chmod 700 /data/config/system-connections
+
+# 3. Persist machine-id and SSH host keys into the read-only lower root, so
+#    the device keeps one identity across reboots (overlay is RAM-backed).
+[ -s /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A
+if [ -d /media/root-ro/etc ] && mount -o remount,rw /media/root-ro; then
+	cp /etc/machine-id /media/root-ro/etc/machine-id
+	cp -a /etc/ssh/ssh_host_* /media/root-ro/etc/ssh/
+	sync
+	mount -o remount,ro /media/root-ro
+	log "identity persisted"
+else
+	log "no overlay lower root found (overlay disabled?) - skipping identity persist"
+fi
+
+touch /data/.flippa-firstboot-done
+log "done"
