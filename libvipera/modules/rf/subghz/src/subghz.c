@@ -34,7 +34,7 @@ static void strobe(ctx_t *c, uint8_t s){ uint8_t t=s,r; xfer(c,&t,&r,1); }
 static void wreg(ctx_t *c, uint8_t a, uint8_t v){ uint8_t t[2]={a,v},r[2]; xfer(c,t,r,2); }
 static uint8_t rreg(ctx_t *c, uint8_t a){ uint8_t t[2]={(uint8_t)(a|0x80),0},r[2]={0,0}; xfer(c,t,r,2); return r[1]; }
 
-static int cc_rssi_dbm(ctx_t *c){ int8_t r=(int8_t)rreg(c,0xF4); return (r>=128)?(r-256)/2-74:r/2-74; }
+static int cc_rssi_dbm(ctx_t *c){ unsigned raw=rreg(c,0xF4); return (raw>=128)?((int)raw-256)/2-74:(int)raw/2-74; }
 
 static const uint8_t CC_INIT[][2] = {
     {0x00,0x0D},{0x02,0x0D},{0x03,0x47},{0x04,0xD3},{0x05,0x91},{0x06,0xFF},
