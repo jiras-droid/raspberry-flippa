@@ -48,12 +48,17 @@
 #define BTPROTO_HCI   1
 #define SOL_HCI       0
 #define HCI_FILTER    2
-#define HCI_CHANNEL_RAW 0
+#define HCI_CHANNEL_RAW  0
+#define HCI_CHANNEL_USER 1       /* exclusive: detaches adapter from kernel mgmt */
 #define HCI_COMMAND_PKT 0x01
 #define HCI_EVENT_PKT   0x04
 #define EVT_LE_META_EVENT 0x3E
 #define LE_ADV_REPORT     0x02
+#define OGF_HOST_CTL      0x03
+#define OCF_RESET                  0x0003
+#define OCF_SET_EVENT_MASK         0x0001
 #define OGF_LE_CTL        0x08
+#define OCF_LE_SET_EVENT_MASK      0x0001
 #define OCF_LE_SET_SCAN_PARAMETERS 0x000B
 #define OCF_LE_SET_SCAN_ENABLE     0x000C
 #define OCF_LE_SET_ADV_PARAMETERS  0x0006
@@ -62,7 +67,10 @@
 #define ATT_CID 4
 
 #ifndef HCIDEVUP
-#define HCIDEVUP _IOW('H', 201, int)
+#define HCIDEVUP   _IOW('H', 201, int)
+#endif
+#ifndef HCIDEVDOWN
+#define HCIDEVDOWN _IOW('H', 202, int)
 #endif
 
 typedef struct { uint8_t b[6]; } __attribute__((packed)) bdaddr_t;
@@ -193,25 +201,55 @@ static int scan_enable(int fd, int on, int active, int dedup)
     return hci_cmd(fd, OGF_LE_CTL, OCF_LE_SET_SCAN_ENABLE, en, sizeof en);
 }
 
+/* Open the adapter on an exclusive HCI User Channel. The kernel management
+ * layer owns LE advertising on the shared (raw) channel and refuses direct
+ * adv commands with 0x0C; User Channel detaches the adapter from mgmt so we
+ * drive the controller directly. Requires root, and the device must be DOWN
+ * (we down it first) and not held by bluetoothd (else bind returns EBUSY). */
 static int hci_open(ctx_t *c)
 {
     int ctl = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
-    if (ctl >= 0) { ioctl(ctl, HCIDEVUP, c->hdev); close(ctl); }  /* best effort up */
+    if (ctl < 0) return -errno;
+    ioctl(ctl, HCIDEVDOWN, c->hdev);     /* required before User Channel bind */
+    close(ctl);
 
     int fd = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
     if (fd < 0) return -errno;
-
     struct sockaddr_hci a = { .hci_family = AF_BLUETOOTH,
                               .hci_dev = (unsigned short)c->hdev,
-                              .hci_channel = HCI_CHANNEL_RAW };
+                              .hci_channel = HCI_CHANNEL_USER };
     if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0) { int e = errno; close(fd); return -e; }
 
-    struct hci_filter nf; memset(&nf, 0, sizeof nf);
-    nf.type_mask = 1u << HCI_EVENT_PKT;                 /* accept event packets */
-    nf.event_mask[0] = 0xffffffffu;                     /* incl. Command Complete (0x0E) */
-    nf.event_mask[1] = 0xffffffffu;                     /* incl. LE Meta (0x3E) */
-    setsockopt(fd, SOL_HCI, HCI_FILTER, &nf, sizeof nf);
+    /* bring the controller to a known state and enable the events we read */
+    hci_cmd(fd, OGF_HOST_CTL, OCF_RESET, NULL, 0);
+    hci_wait_status(fd, OGF_HOST_CTL, OCF_RESET);
+    uint8_t em[8]  = { 0xff,0xff,0xff,0xff,0xff,0xff,0xff,0x3f };  /* incl. LE Meta */
+    hci_cmd(fd, OGF_HOST_CTL, OCF_SET_EVENT_MASK, em, 8);
+    hci_wait_status(fd, OGF_HOST_CTL, OCF_SET_EVENT_MASK);
+    uint8_t lem[8] = { 0x1f,0,0,0,0,0,0,0 };                      /* incl. adv report */
+    hci_cmd(fd, OGF_LE_CTL, OCF_LE_SET_EVENT_MASK, lem, 8);
+    hci_wait_status(fd, OGF_LE_CTL, OCF_LE_SET_EVENT_MASK);
     return fd;
+}
+
+/* Acquire the exclusive HCI channel on demand, with a clear reason on failure. */
+static int ensure_hci(ctx_t *c)
+{
+    if (c->hci >= 0) return 0;
+    int fd = hci_open(c);
+    if (fd < 0) {
+        if (fd == -EPERM || fd == -EACCES)
+            pub_line("status", "need root - start vipera with sudo (CAP_NET_RAW)");
+        else if (fd == -EBUSY)
+            pub_line("status", "hci%d busy - stop/mask bluetoothd, it owns the adapter", c->hdev);
+        else if (fd == -ENODEV || fd == -ENXIO)
+            pub_line("status", "no hci%d adapter", c->hdev);
+        else
+            pub_line("status", "hci%d open failed: %s", c->hdev, strerror(-fd));
+        return fd;
+    }
+    c->hci = fd;
+    return 0;
 }
 
 /* Decode one LE Advertising Report event body (after [0x04][0x3E][len]). */
@@ -276,6 +314,12 @@ static void drain_adv(ctx_t *c, int budget_ms)
 /* ---- ATT / GATT ---- */
 static int att_connect(ctx_t *c, const bdaddr_t *peer, int type)
 {
+    /* GATT uses the kernel's managed L2CAP, which needs the adapter UP and NOT
+     * held on our exclusive User Channel - so release it and bring hci up. */
+    if (c->hci >= 0) { close(c->hci); c->hci = -1; c->scanning = 0; c->advertising = 0; }
+    int ctl = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
+    if (ctl >= 0) { ioctl(ctl, HCIDEVUP, c->hdev); close(ctl); }
+
     int fd = socket(AF_BLUETOOTH, SOCK_SEQPACKET | SOCK_CLOEXEC, BTPROTO_L2CAP);
     if (fd < 0) return -errno;
 
@@ -449,7 +493,7 @@ static int adv_enable(int fd, int on)
 
 static void adv_start(ctx_t *c, const char *name, int uuid16 /* <0 = none */)
 {
-    if (c->hci < 0) { pub_line("status", "no adapter"); return; }
+    if (ensure_hci(c) != 0) return;
 
     adv_enable(c->hci, 0);   /* must be disabled before data/params change */
 
@@ -506,8 +550,7 @@ static void handle_cmd(ctx_t *c, char *line)
     while (*line == ' ') line++;
     if (!strncmp(line, "scan", 4)) {
         if (strstr(line, "stop")) { if (c->hci >= 0) scan_enable(c->hci, 0, 0, 0); c->scanning = 0; pub_line("status", "scan stopped"); }
-        else if (c->hci < 0) pub_line("status", "no adapter");
-        else { scan_enable(c->hci, 1, strstr(line, "passive") ? 0 : 1, 1); c->scanning = 1; pub_line("status", "scanning"); }
+        else if (ensure_hci(c) == 0) { scan_enable(c->hci, 1, strstr(line, "passive") ? 0 : 1, 1); c->scanning = 1; pub_line("status", "scanning"); }
     } else if (!strncmp(line, "advertise", 9)) {
         const char *rest = line + 9;
         while (*rest == ' ') rest++;
@@ -571,22 +614,10 @@ static int module_init(const vp_host_api_t *host, void **out)
     const char *dev = host->config_get ? host->config_get("hci_dev", "0") : "0";
     c->hdev = atoi(dev ? dev : "0");
     C = c;
-    c->hci = hci_open(c);
-    if (c->hci < 0) {
-        snprintf(c->st, sizeof c->st, "no hci%d", c->hdev);
-        VP_LOGW("ble: hci%d unavailable: %s (need BT + CAP_NET_RAW, stop bluetoothd)", c->hdev, strerror(-c->hci));
-    } else {
-        /* can we actually drive the controller, or only open the socket?
-         * a benign command tells us: EPERM = not privileged. */
-        int wr = scan_enable(c->hci, 0, 0, 0);
-        if (wr == -EPERM) {
-            snprintf(c->st, sizeof c->st, "hci%d: need root", c->hdev);
-            VP_LOGW("ble: hci%d opened but HCI commands denied - run vipera as root (CAP_NET_RAW)", c->hdev);
-        } else {
-            snprintf(c->st, sizeof c->st, "hci%d ready", c->hdev);
-            VP_LOGI("ble: hci%d open and writable", c->hdev);
-        }
-    }
+    /* The adapter is acquired exclusively on first scan/advertise (it takes
+     * hci down), so GATT can still use the managed stack if that comes first. */
+    snprintf(c->st, sizeof c->st, "idle (hci%d)", c->hdev);
+    VP_LOGI("ble: ready, target hci%d", c->hdev);
     *out = c;
     return VP_OK;
 }
@@ -619,7 +650,13 @@ static void module_cleanup(void *vc)
 {
     ctx_t *c = vc;
     if (c->att >= 0) close(c->att);
-    if (c->hci >= 0) { scan_enable(c->hci, 0, 0, 0); adv_enable(c->hci, 0); close(c->hci); }
+    if (c->hci >= 0) {
+        scan_enable(c->hci, 0, 0, 0); adv_enable(c->hci, 0); close(c->hci);
+        /* we had the adapter on an exclusive channel and left it down; bring it
+         * back up so normal Bluetooth works again after the module stops. */
+        int ctl = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
+        if (ctl >= 0) { ioctl(ctl, HCIDEVUP, c->hdev); close(ctl); }
+    }
     free(c);
 }
 

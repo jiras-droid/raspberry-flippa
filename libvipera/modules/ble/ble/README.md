@@ -27,16 +27,25 @@ range, not just your test device).
 
 ## Needs the radio to itself
 
-The kernel BlueZ daemon normally owns hci0. Give this module exclusive use:
+On the first `scan` or `advertise` the module takes hci0 on an **HCI User
+Channel** — exclusive access that detaches the adapter from the kernel's
+management layer. That is required because the mgmt layer owns LE advertising
+and refuses direct HCI adv commands on the shared channel (status `0x0C`), even
+as root. On GATT `connect` it releases the channel and brings the adapter back
+up so the kernel's managed L2CAP works.
+
+Requirements:
+- **Run vipera as root** (User Channel + bringing the adapter up/down needs it).
+- **bluetoothd must not be holding the adapter**, or the exclusive bind fails
+  with `EBUSY`:
 
 ```bash
-sudo systemctl stop bluetooth
-sudo rfkill unblock bluetooth
+sudo systemctl mask --now bluetooth   # stop it and keep it from restarting
 ```
 
-(The appliance image should disable `bluetooth.service` so vipera owns the
-radio.) The daemon runs as root, which it needs for `CAP_NET_RAW` on the HCI
-socket.
+The appliance image should disable `bluetooth.service` so vipera owns the radio.
+When the module stops it brings hci0 back up, so normal Bluetooth returns once
+you unmask and restart `bluetooth`.
 
 ## Commands (channel `cmd`)
 
