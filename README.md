@@ -36,7 +36,7 @@ The software is not based on RaspyJack, FlipperPi, CapibaraZero or any other Fli
 | 8 | [Build, deploy, update, rollback](docs/08-build-deploy-update.md) | step by step, Windows-first |
 | 9 | [Backpack mode: phone control](docs/09-phone-backpack.md) | Pi hotspot, phone web app, ASCII snake boot, Snake game |
 | 10 | [Pi vs phone: who does what](docs/10-pi-phone-split.md) | data link (`VP_PUBLISH`/`VP_RECV`), phone-side `ui.js`, IR / Sub-GHz / SDR / NFC / CAN placement |
-| 11 | [Flipper-style module set](docs/11-flipper-modules.md) | gpio, ir, subghz, nfc, badusb, the on-Pi confirm gate, HAL gaps |
+| 11 | [Flipper-style module set](docs/11-flipper-modules.md) | gpio, ir, subghz, nfc, badusb, and the on-Pi confirm gate |
 | 12 | [Hardware list + bring-up](docs/12-hardware-and-bringup.md) | what to buy, flash, wire and enable each module, step by step |
 
 **The Pi is the receiver/outputter, the phone is the brain.** Modules on the Pi handle the hardware and timing, then stream data to the phone with `VP_PUBLISH`. The phone decodes, displays and stores it (a module's `web/ui.js`), and sends commands back with `VP_RECV` ([section 10](docs/10-pi-phone-split.md)).
@@ -83,5 +83,4 @@ docs/            the guide
 | Phone web app, snake boot animation, Snake game | working in `--dev` mode and a phone-sized browser |
 | Pi hotspot (NetworkManager AP + fallback) | scripted; needs a first test on real hardware |
 | HAL | interfaces only, every call returns `-ENOSYS` |
-| hello-stub | working |
 | OS image build | scripted; first real build + boot on hardware still to be confirmed |
