@@ -457,6 +457,26 @@ static void gatt_read(ctx_t *c, uint16_t handle)
     pub_line("val", "read %04x = %s", handle, hex);
 }
 
+/* Read the GAP Device Name (characteristic UUID 0x2A00) and report it, so a
+ * connect resolves a human name even when the device never advertised one. */
+static void gatt_read_name(ctx_t *c)
+{
+    uint8_t req[7] = { ATT_READ_BY_TYPE_REQ, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x2A };
+    uint8_t rsp[256];
+    int n = att_txn(c->att, req, sizeof req, rsp, sizeof rsp);
+    if (n < 2 || rsp[0] != ATT_READ_BY_TYPE_RSP) return;      /* no name exposed */
+    int elen = rsp[1];
+    if (elen <= 2 || 2 + elen > n) return;
+    char name[64]; int nl = elen - 2;
+    if (nl > (int)sizeof name - 1) nl = (int)sizeof name - 1;
+    memcpy(name, rsp + 4, (size_t)nl); name[nl] = 0;
+    for (int i = 0; i < nl; i++) if (name[i] < 32 || name[i] > 126) name[i] = '.';
+    const uint8_t *a = c->peer.b;
+    pub_line("name", "%02X:%02X:%02X:%02X:%02X:%02X %s",
+             a[5], a[4], a[3], a[2], a[1], a[0], name);
+    pub_line("status", "name = %s", name);
+}
+
 static void gatt_write(ctx_t *c, uint16_t handle, const uint8_t *val, int vlen, int cmd)
 {
     uint8_t req[3 + 240];
@@ -604,6 +624,7 @@ static void handle_cmd(ctx_t *c, char *line)
         c->att = fd; c->peer = a; c->peer_type = type;
         snprintf(c->st, sizeof c->st, "connected %s", addr);
         pub_line("status", "%s", c->st);
+        gatt_read_name(c);          /* resolve a human name if the device exposes one */
     } else if (!strcmp(line, "services")) {
         if (c->att < 0) { pub_line("status", "connect first"); return; } gatt_services(c);
     } else if (!strcmp(line, "chars")) {

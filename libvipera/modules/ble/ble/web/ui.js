@@ -70,8 +70,21 @@ export function mount(api) {
     const name = clean((t.match(/name=(.*?) svc=/) || [])[1]);
     const svc  = clean((t.match(/svc=(.*?) mfg=/) || [])[1]);
     const mfg  = clean((t.match(/mfg=(.*)$/) || [])[1]);
-    seen.set(addr, { addr, type, rssi, name, svc, mfg });
+    const prev = seen.get(addr) || {};
+    // keep fields once seen; a later scan packet without a name must not erase it
+    seen.set(addr, {
+      addr, type: type || prev.type || "", rssi,
+      name: name || prev.name || "",
+      svc:  svc  || prev.svc  || "",
+      mfg:  mfg  || prev.mfg  || "",
+    });
     renderRows();
+  });
+  // a resolved name from GATT (0x2A00) -> attach it to the device row
+  api.on("name", m => {
+    const mm = m.text().match(/^(\S+)\s+(.*)$/);
+    if (!mm) return;
+    const d = seen.get(mm[1]); if (d) { d.name = mm[2]; renderRows(); }
   });
   api.on("status", m => { $("bSt").textContent = m.text(); out("[*] " + m.text()); });
   api.on("svc", m => out(m.text()));
