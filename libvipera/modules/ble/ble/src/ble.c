@@ -153,7 +153,7 @@ static int parse_hex(const char *s, uint8_t *out, int max)
 /* ---- HCI scanning ---- */
 static int hci_cmd(int fd, uint16_t ogf, uint16_t ocf, const uint8_t *p, uint8_t plen)
 {
-    uint8_t buf[3 + 255];
+    uint8_t buf[4 + 255];
     uint16_t opcode = (uint16_t)((ogf << 10) | ocf);
     buf[0] = HCI_COMMAND_PKT;
     buf[1] = (uint8_t)(opcode & 0xff);
@@ -161,6 +161,22 @@ static int hci_cmd(int fd, uint16_t ogf, uint16_t ocf, const uint8_t *p, uint8_t
     buf[3] = plen;
     if (plen && p) memcpy(buf + 4, p, plen);
     return write(fd, buf, (size_t)4 + plen) < 0 ? -errno : 0;
+}
+
+/* Wait for the Command Complete event for `opcode` and return its status byte
+ * (0 = success), or -1 on timeout. Needs the HCI filter to pass event 0x0E. */
+static int hci_wait_status(int fd, uint16_t ogf, uint16_t ocf)
+{
+    uint16_t opcode = (uint16_t)((ogf << 10) | ocf);
+    struct pollfd pf = { .fd = fd, .events = POLLIN };
+    for (int i = 0; i < 6; i++) {
+        if (poll(&pf, 1, 150) <= 0) continue;
+        uint8_t e[260];
+        int n = read(fd, e, sizeof e);
+        if (n < 7 || e[0] != HCI_EVENT_PKT || e[1] != 0x0E) continue;  /* Command Complete */
+        if ((uint16_t)(e[4] | (e[5] << 8)) == opcode) return e[6];
+    }
+    return -1;
 }
 
 static int scan_enable(int fd, int on, int active, int dedup)
@@ -192,7 +208,8 @@ static int hci_open(ctx_t *c)
 
     struct hci_filter nf; memset(&nf, 0, sizeof nf);
     nf.type_mask = 1u << HCI_EVENT_PKT;                 /* accept event packets */
-    nf.event_mask[EVT_LE_META_EVENT >> 5] |= 1u << (EVT_LE_META_EVENT & 31);
+    nf.event_mask[0] = 0xffffffffu;                     /* incl. Command Complete (0x0E) */
+    nf.event_mask[1] = 0xffffffffu;                     /* incl. LE Meta (0x3E) */
     setsockopt(fd, SOL_HCI, HCI_FILTER, &nf, sizeof nf);
     return fd;
 }
@@ -458,12 +475,21 @@ static void adv_start(ctx_t *c, const char *name, int uuid16 /* <0 = none */)
     memcpy(setdata + 1, ad, (size_t)n);
     hci_cmd(c->hci, OGF_LE_CTL, OCF_LE_SET_ADV_DATA, setdata, (uint8_t)(n + 1));
 
-    if (adv_enable(c->hci, 1) == 0) {
+    int wr = adv_enable(c->hci, 1);
+    if (wr == -EPERM) { pub_line("status", "advertise: permission denied - run vipera as root (CAP_NET_RAW)"); return; }
+    if (wr != 0)      { pub_line("status", "advertise: send failed: %s", strerror(-wr)); return; }
+
+    int st = hci_wait_status(c->hci, OGF_LE_CTL, OCF_LE_SET_ADV_ENABLE);
+    if (st == 0) {
         c->advertising = 1;
         snprintf(c->st, sizeof c->st, "advertising '%.20s'", nm);
-        pub_line("status", "%s", c->st);
+        pub_line("status", "%s (on air)", c->st);
+    } else if (st < 0) {
+        pub_line("status", "advertise: no controller reply (adapter down? bluetoothd holding it?)");
+    } else if (st == 0x0C) {
+        pub_line("status", "advertise: rejected 0x0C (command disallowed) - stop/mask bluetoothd, it owns hci%d", c->hdev);
     } else {
-        pub_line("status", "advertise: enable failed (adapter busy?)");
+        pub_line("status", "advertise: controller rejected, hci status 0x%02x", st);
     }
 }
 
@@ -546,9 +572,21 @@ static int module_init(const vp_host_api_t *host, void **out)
     c->hdev = atoi(dev ? dev : "0");
     C = c;
     c->hci = hci_open(c);
-    if (c->hci < 0) { snprintf(c->st, sizeof c->st, "no hci%d", c->hdev);
-        VP_LOGW("ble: hci%d unavailable: %s (need BT + CAP_NET_RAW, stop bluetoothd)", c->hdev, strerror(-c->hci)); }
-    else { snprintf(c->st, sizeof c->st, "hci%d ready", c->hdev); VP_LOGI("ble: hci%d open", c->hdev); }
+    if (c->hci < 0) {
+        snprintf(c->st, sizeof c->st, "no hci%d", c->hdev);
+        VP_LOGW("ble: hci%d unavailable: %s (need BT + CAP_NET_RAW, stop bluetoothd)", c->hdev, strerror(-c->hci));
+    } else {
+        /* can we actually drive the controller, or only open the socket?
+         * a benign command tells us: EPERM = not privileged. */
+        int wr = scan_enable(c->hci, 0, 0, 0);
+        if (wr == -EPERM) {
+            snprintf(c->st, sizeof c->st, "hci%d: need root", c->hdev);
+            VP_LOGW("ble: hci%d opened but HCI commands denied - run vipera as root (CAP_NET_RAW)", c->hdev);
+        } else {
+            snprintf(c->st, sizeof c->st, "hci%d ready", c->hdev);
+            VP_LOGI("ble: hci%d open and writable", c->hdev);
+        }
+    }
     *out = c;
     return VP_OK;
 }
