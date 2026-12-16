@@ -12,10 +12,10 @@ export function mount(api) {
         <button class="go" id="bAdv">ADVERTISE</button>
         <button class="ghost" id="bAdvStop">STOP ADV</button>
       </div>
-      <div class="kv"><span>devices</span><span id="bN">0</span></div>
-      <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">
+      <div class="kv"><span>devices seen</span><span id="bN">0</span></div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-top:6px">
         <thead><tr style="color:var(--dim);text-align:left">
-          <th>addr</th><th>rssi</th><th>name</th><th>mfg</th></tr></thead>
+          <th>addr</th><th></th><th>rssi</th><th>name</th><th>svc</th><th>mfg</th></tr></thead>
         <tbody id="bRows"></tbody>
       </table>
     </div>
@@ -45,18 +45,32 @@ export function mount(api) {
   const out = (s) => { const p = $("bOut"); p.textContent += s + "\n"; p.scrollTop = p.scrollHeight; };
 
   const seen = new Map();
+  const esc = s => (s || "").replace(/[<&>]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+  const bar = r => r >= -60 ? "▰▰▰" : r >= -75 ? "▰▰▱" : r >= -90 ? "▰▱▱" : "▱▱▱";
   function renderRows() {
     const rows = [...seen.values()].sort((a, b) => b.rssi - a.rssi);
     $("bN").textContent = rows.length;
     $("bRows").innerHTML = rows.map(d =>
-      `<tr><td style="font-family:monospace">${d.addr}</td><td>${d.rssi}</td><td>${esc(d.name)}</td><td>${esc(d.mfg)}</td></tr>`).join("");
+      `<tr style="border-top:1px solid var(--line)">
+        <td style="font-family:monospace;white-space:nowrap">${d.addr}</td>
+        <td style="color:var(--dim)">${d.type}</td>
+        <td style="white-space:nowrap">${bar(d.rssi)} ${d.rssi}</td>
+        <td>${esc(d.name)}</td>
+        <td style="color:var(--dim)">${esc(d.svc)}</td>
+        <td style="color:var(--dim)">${esc(d.mfg)}</td></tr>`).join("");
   }
-  const esc = s => (s || "").replace(/[<&>]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+  const clean = v => (!v || v === "-") ? "" : v.trim();
 
   api.on("adv", m => {
-    const t = m.text(), mm = t.match(/^(\S+) \S+ rssi=(-?\d+).*name=(\S+).*mfg=(\S+)/);
-    if (!mm) return;
-    seen.set(mm[1], { addr: mm[1], rssi: +mm[2], name: mm[3] === "-" ? "" : mm[3], mfg: mm[4] === "-" ? "" : mm[4] });
+    const t = m.text();
+    const addr = (t.match(/^(\S+)/) || [])[1];
+    if (!addr) return;
+    const type = (t.match(/^\S+ (\S+)/) || [])[1] || "";
+    const rssi = +((t.match(/rssi=(-?\d+)/) || [])[1] || 0);
+    const name = clean((t.match(/name=(.*?) svc=/) || [])[1]);
+    const svc  = clean((t.match(/svc=(.*?) mfg=/) || [])[1]);
+    const mfg  = clean((t.match(/mfg=(.*)$/) || [])[1]);
+    seen.set(addr, { addr, type, rssi, name, svc, mfg });
     renderRows();
   });
   api.on("status", m => { $("bSt").textContent = m.text(); out("[*] " + m.text()); });

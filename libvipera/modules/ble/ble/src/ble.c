@@ -121,6 +121,8 @@ typedef struct {
     int   att;           /* L2CAP ATT socket, -1 if not connected */
     int   scanning;
     int   advertising;
+    uint8_t seen[256][6];   /* dedup table of addresses seen this scan */
+    int   nseen;
     bdaddr_t peer;
     int   peer_type;
     char  st[48];
@@ -252,8 +254,16 @@ static int ensure_hci(ctx_t *c)
     return 0;
 }
 
+static int seen_add(ctx_t *c, const uint8_t *addr)   /* 1 if new */
+{
+    for (int i = 0; i < c->nseen; i++)
+        if (memcmp(c->seen[i], addr, 6) == 0) return 0;
+    if (c->nseen < (int)(sizeof c->seen / 6)) { memcpy(c->seen[c->nseen++], addr, 6); }
+    return 1;
+}
+
 /* Decode one LE Advertising Report event body (after [0x04][0x3E][len]). */
-static void parse_adv(const uint8_t *p, int len)
+static void parse_adv(ctx_t *c, const uint8_t *p, int len)
 {
     if (len < 2 || p[0] != LE_ADV_REPORT) return;
     int reports = p[1];
@@ -293,6 +303,16 @@ static void parse_adv(const uint8_t *p, int len)
                  addr[5],addr[4],addr[3],addr[2],addr[1],addr[0],
                  addr_type ? "rnd" : "pub", rssi, evt_type,
                  name[0] ? name : "-", svc[0] ? svc : "-", mfg[0] ? mfg : "-");
+
+        if (seen_add(c, addr)) {       /* first time this scan: log + update count */
+            VP_LOGI("ble: + %02X:%02X:%02X:%02X:%02X:%02X %s %ddBm %s%s%s",
+                    addr[5],addr[4],addr[3],addr[2],addr[1],addr[0],
+                    addr_type ? "rnd" : "pub", rssi,
+                    name[0] ? name : "(no name)",
+                    mfg[0] ? " mfg=" : "", mfg);
+            snprintf(c->st, sizeof c->st, "scanning: %d device%s",
+                     c->nseen, c->nseen == 1 ? "" : "s");
+        }
         q = data + dlen + 1;
     }
 }
@@ -306,7 +326,7 @@ static void drain_adv(ctx_t *c, int budget_ms)
         uint8_t buf[300];
         ssize_t n = read(c->hci, buf, sizeof buf);
         if (n < 4 || buf[0] != HCI_EVENT_PKT || buf[1] != EVT_LE_META_EVENT) { budget_ms -= 20; continue; }
-        parse_adv(buf + 3, (int)n - 3);
+        parse_adv(c, buf + 3, (int)n - 3);
         budget_ms -= 20;
     }
 }
@@ -549,8 +569,19 @@ static void handle_cmd(ctx_t *c, char *line)
 {
     while (*line == ' ') line++;
     if (!strncmp(line, "scan", 4)) {
-        if (strstr(line, "stop")) { if (c->hci >= 0) scan_enable(c->hci, 0, 0, 0); c->scanning = 0; pub_line("status", "scan stopped"); }
-        else if (ensure_hci(c) == 0) { scan_enable(c->hci, 1, strstr(line, "passive") ? 0 : 1, 1); c->scanning = 1; pub_line("status", "scanning"); }
+        if (strstr(line, "stop")) {
+            if (c->hci >= 0) scan_enable(c->hci, 0, 0, 0);
+            c->scanning = 0;
+            snprintf(c->st, sizeof c->st, "scan stopped: %d device%s", c->nseen, c->nseen == 1 ? "" : "s");
+            pub_line("status", "%s", c->st);
+        } else if (ensure_hci(c) == 0) {
+            c->nseen = 0;
+            scan_enable(c->hci, 1, strstr(line, "passive") ? 0 : 1, 1);
+            c->scanning = 1;
+            snprintf(c->st, sizeof c->st, "scanning: 0 devices");
+            pub_line("status", "scanning (active) on hci%d", c->hdev);
+            VP_LOGI("ble: scan started on hci%d (User Channel)", c->hdev);
+        }
     } else if (!strncmp(line, "advertise", 9)) {
         const char *rest = line + 9;
         while (*rest == ' ') rest++;
