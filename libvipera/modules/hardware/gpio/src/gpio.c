@@ -1,14 +1,3 @@
-/* gpio - read/write GPIO pins and simple PWM
- *
- * Ported to the vipera ABI. The Pi is the receiver/outputter: this C module
- * owns the hardware and drives/reads pins, then VP_PUBLISH()es results to the phone,
- * which decodes/displays/stores them (see web/ui.js and docs/10-pi-phone-split.md).
- *
- * HAL note: the HAL calls used here are still stubs on the current core
- * (they return -ENOSYS), so with no driver/hardware the module loads and
- * reports "hardware not available" instead of failing. Fill the HAL gaps
- * listed in README.md to make it do real work. No reflash needed afterwards.
- */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdatomic.h>
@@ -20,13 +9,6 @@
 
 #include <stdarg.h>
 #include "vipera/module.h"
-
-/* Commands from the phone on channel "cmd":
- *   set <line> <0|1>     drive an output
- *   get <line>           read an input
- *   pwm <line> <pct>     software PWM at ~1 kHz, duty 0..100 (HAL gap)
- *   stop                 stop PWM
- * Results go back on channel "result" as one text line. */
 
 typedef struct {
     atomic_int stop;

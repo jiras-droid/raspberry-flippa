@@ -1,5 +1,3 @@
-# Build environment matching the device (Debian trixie, glibc 2.41) with
-# the aarch64 cross compiler. Used by tools/cross-build.sh and CI.
 FROM debian:trixie
 RUN apt-get update && apt-get install -y --no-install-recommends \
       make gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross \

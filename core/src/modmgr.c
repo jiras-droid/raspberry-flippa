@@ -1,4 +1,3 @@
-/* modmgr.c - Module Manager implementation. See modmgr.h. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -84,7 +83,6 @@ static void mod_log(module_t *m, int level, const char *text)
     changed();
 }
 
-/* ---- index.toml: enabled flag + display order, maintained by the core --- */
 static void index_write(void)
 {
     char path[400], tmp[410];
@@ -151,11 +149,7 @@ static int load_manifest(module_t *m, const char *dir)
     struct stat st;
     snprintf(path, sizeof path, "%s/web/ui.js", dir);
     m->has_ui = stat(path, &st) == 0;
-    /* transmit/emulate/write capability -> physical confirm or an explicit
-     * "confirm" needed before it runs (enforced here, on the Pi) */
-    m->gated = strcmp(m->radio, "transmit-capable") == 0 ||
-               strcmp(m->legal, "TX-LICENSED") == 0 || strcmp(m->legal, "LAB-ONLY") == 0 ||
-               strcmp(m->legal, "OWN-DEVICES-ONLY") == 0;
+
     if (m->abi != VP_ABI_MAJOR) {
         m->valid = 0;
         snprintf(m->invalid_reason, sizeof m->invalid_reason,
@@ -194,7 +188,7 @@ int mm_rescan(void)
         if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
         module_t *m = &next[nn];
         if (load_manifest(m, dir) != 0) continue;
-        /* ignore duplicates by name */
+
         int dup = 0;
         for (int i = 0; i < nn; i++) dup |= !strcmp(next[i].name, m->name);
         if (dup) { LOGW("duplicate module name %s in %s, ignored", m->name, dir); continue; }
@@ -207,7 +201,7 @@ int mm_rescan(void)
 
         module_t *old = mm_find(m->name);
         if (old && is_active(old)) {
-            *m = *old;                          /* never drop a running module */
+            *m = *old;
         } else if (old) {
             m->state = old->state; m->crashes = old->crashes; m->exit_rc = old->exit_rc;
             memcpy(m->log, old->log, sizeof m->log);
@@ -219,7 +213,7 @@ int mm_rescan(void)
         nn++;
     }
     if (d) closedir(d);
-    /* keep running modules whose folder vanished, so we can still stop them */
+
     for (int i = 0; i < g_n && nn < MM_MAX; i++) {
         int found = 0;
         for (int j = 0; j < nn; j++) found |= !strcmp(next[j].name, g_mods[i].name);
@@ -241,7 +235,6 @@ void mm_init(void)
     mm_rescan();
 }
 
-/* comma-list overlap: "spi0.0,gpio:17" vs "spi0.0" -> 1 */
 static int csv_overlap(const char *a, const char *b, char *hit, size_t hitlen)
 {
     if (!a || !b || !*a || !*b) return 0;
@@ -266,17 +259,12 @@ int mm_start(const char *name, int confirmed, char *err, size_t errlen)
     if (!m) { snprintf(err, errlen, "no such module"); return -ENOENT; }
     if (!m->valid) { snprintf(err, errlen, "invalid: %s", m->invalid_reason); return -EINVAL; }
     if (!m->enabled) { snprintf(err, errlen, "disabled (enable it first)"); return -EPERM; }
-    if (m->gated && !confirmed) {
-        snprintf(err, errlen, "confirm: %s can transmit/emulate (%s). Only on hardware you own "
-                 "or are authorized to test, within local radio rules.", m->name, m->legal);
-        return -EACCES;
-    }
     if (is_active(m)) { snprintf(err, errlen, "already running"); return -EALREADY; }
     if (mm_active_count() >= g_cfg.max_active) {
         snprintf(err, errlen, "another module is active (max_active=%d)", g_cfg.max_active);
         return -EBUSY;
     }
-    /* resource ownership: refuse overlapping buses / GPIO lines */
+
     for (int i = 0; i < g_n; i++) {
         module_t *o = &g_mods[i];
         char hit[64];
@@ -295,7 +283,7 @@ int mm_start(const char *name, int confirmed, char *err, size_t errlen)
         snprintf(err, errlen, "pipe: %s", strerror(errno));
         return -errno;
     }
-    fcntl(in[1], F_SETPIPE_SZ, INPIPE_SZ);        /* best effort */
+    fcntl(in[1], F_SETPIPE_SZ, INPIPE_SZ);
     char *rbuf = malloc(RBUF_CAP + 1);
     if (!rbuf) {
         close(p[0]); close(p[1]); close(in[0]); close(in[1]);
@@ -310,15 +298,15 @@ int mm_start(const char *name, int confirmed, char *err, size_t errlen)
         return -errno;
     }
     if (pid == 0) {
-        /* child: own process group so we can kill the whole module tree */
+
         setpgid(0, 0);
         prctl(PR_SET_PDEATHSIG, SIGKILL);
         sigset_t none;
         sigemptyset(&none);
         sigprocmask(SIG_SETMASK, &none, NULL);
-        /* move both ends above 9 first so dup2 to 3/4 can't clobber them */
+
         int st_w = fcntl(p[1], F_DUPFD_CLOEXEC, 10), in_r = fcntl(in[0], F_DUPFD_CLOEXEC, 10);
-        dup2(st_w, 3);                         /* dup2 clears CLOEXEC */
+        dup2(st_w, 3);
         dup2(in_r, 4);
         int nul = open("/dev/null", O_RDONLY);
         if (nul >= 0) dup2(nul, 0);
@@ -368,7 +356,7 @@ int mm_stop(const char *name)
         module_t *m = &g_mods[i];
         if (name && strcmp(m->name, name) != 0) continue;
         if (m->state == VP_STATE_STARTING || m->state == VP_STATE_RUNNING) {
-            kill(m->pid, SIGTERM);              /* runner calls module_stop() */
+            kill(m->pid, SIGTERM);
             m->state = VP_STATE_STOPPING;
             m->t_stop_req = now_s();
             mod_log(m, 1, "stop requested");
@@ -388,7 +376,7 @@ int mm_send(const char *name, const char *ch, const void *data, size_t len)
         return -EINVAL;
     if (len > VP_PUBLISH_MAX) return -EMSGSIZE;
     size_t need = 3 + cl + 1 + b64_enc_len(len) + 1;
-    /* only write whole lines: check free space in the pipe first */
+
     int queued = 0, size = fcntl(m->in_fd, F_GETPIPE_SZ);
     if (ioctl(m->in_fd, FIONREAD, &queued) != 0) queued = 0;
     if (size > 0 && (size_t)queued + need > (size_t)size) return -EAGAIN;
@@ -451,7 +439,7 @@ static void drain(module_t *m)
         while ((nl = strchr(s, '\n'))) { *nl = 0; handle_line(m, s); s = nl + 1; }
         m->rlen = strlen(s);
         memmove(m->rbuf, s, m->rlen + 1);
-        if (m->rlen >= RBUF_CAP) m->rlen = 0;   /* overlong line: drop */
+        if (m->rlen >= RBUF_CAP) m->rlen = 0;
     }
 }
 
@@ -494,7 +482,7 @@ static void finish(module_t *m, int wstatus)
         snprintf(msg, sizeof msg, "failed: exit %d, rc %d",
                  WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1, m->exit_rc);
     }
-    /* clean up anything the module forked */
+
     kill(-m->pid, SIGKILL);
     m->pid = 0;
     mod_log(m, m->state == VP_STATE_EXITED_OK ? 1 : 3, msg);

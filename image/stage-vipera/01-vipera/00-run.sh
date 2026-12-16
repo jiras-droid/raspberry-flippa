@@ -1,8 +1,5 @@
 #!/bin/bash -e
-# Install the vipera core (cross-compiled by build-image.sh into files/payload),
-# helper scripts and units; boot straight into vipera on tty1.
 
-# core binaries, headers, config, vipera.service (make install DESTDIR=payload)
 cp -a files/payload/. "${ROOTFS_DIR}/"
 
 install -m 755 files/vipera-firstboot   "${ROOTFS_DIR}/usr/sbin/vipera-firstboot"
@@ -16,7 +13,6 @@ VIPERA_USER=${FIRST_USER_NAME}
 VIPERA_IMAGE_DATE=$(date -u +%Y-%m-%d)
 EOF
 
-# config.txt: interfaces + OTG gadget + commented LCD/buttons examples
 cat files/config.txt.vipera >> "${ROOTFS_DIR}/boot/firmware/config.txt"
 
 on_chroot <<- EOF
@@ -27,13 +23,11 @@ on_chroot <<- EOF
 	systemctl set-default multi-user.target
 EOF
 
-# Let the first user run viperactl/vipera-recovery without a password prompt
 cat > "${ROOTFS_DIR}/etc/sudoers.d/010_vipera" <<EOF
 ${FIRST_USER_NAME} ALL=(root) NOPASSWD: /usr/sbin/vipera-recovery, /usr/bin/systemctl restart vipera, /usr/bin/systemctl reload vipera
 EOF
 chmod 440 "${ROOTFS_DIR}/etc/sudoers.d/010_vipera"
 
-# control socket group: first user may talk to the core
 on_chroot <<- EOF
 	groupadd -f -r vipera
 	adduser ${FIRST_USER_NAME} vipera

@@ -1,10 +1,8 @@
 #!/bin/sh
-# Runs once (marker: /data/.vipera-firstboot-done).
 set -u
 . /etc/vipera/image.env
 log() { echo "vipera-firstboot: $*"; }
 
-# 1. Grow the /data partition (last on the card) to fill the SD card.
 SRC=$(findmnt -no SOURCE /data)
 if [ -n "$SRC" ]; then
 	PK=$(lsblk -no PKNAME "$SRC" | head -n1)
@@ -14,14 +12,11 @@ if [ -n "$SRC" ]; then
 	resize2fs "$SRC" || log "resize2fs failed"
 fi
 
-# 2. /data layout
 mkdir -p /data/modules /data/captures /data/config/modules /data/logs/modules \
          /data/config/system-connections
 chown -R "$VIPERA_USER:$VIPERA_USER" /data/modules /data/captures /data/config/modules
 chmod 700 /data/config/system-connections
 
-# 3. Persist machine-id and SSH host keys into the read-only lower root, so
-#    the device keeps one identity across reboots (overlay is RAM-backed).
 [ -s /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A
 if [ -d /media/root-ro/etc ] && mount -o remount,rw /media/root-ro; then
 	cp /etc/machine-id /media/root-ro/etc/machine-id

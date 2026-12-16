@@ -1,5 +1,3 @@
-// ir phone side: shows captured signals and lets you replay them.
-// Decoding + a saved-remote library would live here.
 export function mount(api) {
   api.el.innerHTML = `<div class="box"><h3>IR / PHONE SIDE</h3>
     <div class="big" id="irN">0</div><div style="color:var(--dim);margin:6px 0 12px">pulses captured</div>

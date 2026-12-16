@@ -9,19 +9,10 @@
 #include <unistd.h>
 #include "vipera/module.h"
 
-/* subghz - Sub-GHz capture / frequency scan / replay with a CC1101 on SPI0.
- * RX and scanning are the common case; replay (TX) is why this module is
- * gated (the core asks for confirmation before it starts). Decoding and the
- * signal library live on the phone.
- *
- * The CC1101 register init below is a real 433.92 MHz / 2-FSK setup. SPI chip
- * select is handled by the kernel (spidev), so no manual CS bit-bang.
- */
 #define SPI_BUS 0
 #define SPI_CS  0
 #define SPI_HZ  4000000u
 
-/* CC1101 strobes / registers */
 enum { SRES=0x30, SRX=0x34, STX=0x35, SIDLE=0x36, SFRX=0x3A, SFTX=0x3B };
 
 typedef struct { atomic_int stop; const vp_hal_api_t *hal; vp_handle_t spi; int hw; char st[48]; } ctx_t;
@@ -38,7 +29,7 @@ static int cc_rssi_dbm(ctx_t *c){ unsigned raw=rreg(c,0xF4); return (raw>=128)?(
 
 static const uint8_t CC_INIT[][2] = {
     {0x00,0x0D},{0x02,0x0D},{0x03,0x47},{0x04,0xD3},{0x05,0x91},{0x06,0xFF},
-    {0x08,0x32},{0x0B,0x06},{0x0D,0x10},{0x0E,0xB0},{0x0F,0x71},  /* 433.92 MHz */
+    {0x08,0x32},{0x0B,0x06},{0x0D,0x10},{0x0E,0xB0},{0x0F,0x71},
     {0x10,0x7A},{0x11,0x83},{0x12,0x13},{0x15,0x34},{0x18,0x18},{0x19,0x16},
     {0x1B,0x43},{0x20,0xFB},{0x22,0x11},{0x23,0xE9},{0x24,0x2A},{0x25,0x00},{0x26,0x1F},
 };
@@ -51,7 +42,7 @@ static int cc_open(ctx_t *c)
     strobe(c, SRES); usleep(1000);
     for (size_t i=0;i<sizeof CC_INIT/sizeof CC_INIT[0];i++) wreg(c, CC_INIT[i][0], CC_INIT[i][1]);
     strobe(c, SIDLE);
-    uint8_t part = rreg(c, 0xF0);               /* PARTNUM, expect 0x00 */
+    uint8_t part = rreg(c, 0xF0);
     VP_LOGI("subghz: CC1101 partnum=0x%02x version=0x%02x", part, rreg(c, 0xF1));
     return 0;
 }
@@ -74,9 +65,9 @@ static void do_scan(ctx_t *c)
     for (int i=0;i<40 && !atomic_load(&c->stop) && !VP_SHOULD_STOP();i++) {
         int rssi = cc_rssi_dbm(c);
         VP_PUBLISH("rssi", &rssi, sizeof rssi);
-        uint8_t nbytes = rreg(c, 0xFB) & 0x7F;      /* RXBYTES */
+        uint8_t nbytes = rreg(c, 0xFB) & 0x7F;
         if (nbytes) {
-            uint8_t tx[65] = {0xFF}, rx[65];        /* RXFIFO burst read */
+            uint8_t tx[65] = {0xFF}, rx[65];
             if (nbytes > 64) nbytes = 64;
             xfer(c, tx, rx, nbytes + 1);
             VP_PUBLISH("raw", rx + 1, nbytes);
@@ -93,7 +84,7 @@ static void do_replay(ctx_t *c, const uint8_t *payload, int len)
     if (!c->hw) { VP_PUBLISH_STR("status", "no CC1101 connected"); return; }
     if (len <= 0 || len > 60) { VP_PUBLISH_STR("status", "no payload (send one on 'tx')"); return; }
     strobe(c, SIDLE); strobe(c, SFTX);
-    uint8_t tx[65] = {0x7F};                        /* TXFIFO burst write */
+    uint8_t tx[65] = {0x7F};
     memcpy(tx + 1, payload, (size_t)len);
     uint8_t rx[65];
     xfer(c, tx, rx, (size_t)len + 1);

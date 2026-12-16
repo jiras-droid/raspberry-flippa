@@ -1,16 +1,3 @@
-/*
- * hello-stub - empty reference module (template for every future module).
- *
- * Does nothing except exercise the contract:
- *   module_init    -> allocate context
- *   module_run     -> 5 x 1 s steps: progress + heartbeat, honour stop
- *                     + data channel demo: publishes "hello" text each step
- *                     and answers every "ping" from the phone with "pong"
- *   module_stop    -> set a flag (called from another thread)
- *   module_status  -> report step / progress (called from another thread)
- *   module_cleanup -> free context
- * No GPIO, SPI, I2C, UART or any other hardware.
- */
 #include <stdatomic.h>
 #include <stdio.h>
 #include <errno.h>
@@ -40,26 +27,26 @@ static int module_run(void *ctx)
 {
     ctx_t *c = ctx;
     for (int i = 1; i <= STEPS; i++) {
-        for (int t = 0; t < 10; t++) {           /* 1 s in 100 ms slices */
+        for (int t = 0; t < 10; t++) {
             if (atomic_load(&c->stop) || VP_SHOULD_STOP()) {
                 VP_LOGI("stop requested at step %d", i);
                 return VP_ERR_STOPPED;
             }
-            /* wait up to 100 ms for a message from the phone */
+
             char ch[VP_CHANNEL_MAX], buf[256];
             int n = VP_RECV(ch, buf, sizeof buf, 100);
             if (n >= 0 && !strcmp(ch, "ping")) {
                 VP_LOGI("ping from phone (%d bytes)", n);
-                VP_PUBLISH("pong", buf, (size_t)n);  /* echo the payload back */
+                VP_PUBLISH("pong", buf, (size_t)n);
             } else if (n == -ENOSYS) {
-                usleep(100 * 1000);                  /* older core: no channel */
+                usleep(100 * 1000);
             }
         }
         atomic_store(&c->step, i);
         char msg[32];
         snprintf(msg, sizeof msg, "step %d/%d", i, STEPS);
-        VP_PROGRESS(i * 100 / STEPS, msg);        /* also counts as heartbeat */
-        VP_PUBLISH_STR("hello", msg);             /* shows up live on the phone */
+        VP_PROGRESS(i * 100 / STEPS, msg);
+        VP_PUBLISH_STR("hello", msg);
     }
     VP_LOGI("hello-stub done");
     return VP_OK;

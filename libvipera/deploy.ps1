@@ -1,18 +1,3 @@
-<#
-.SYNOPSIS
-  deploy.ps1 - Windows PowerShell version of deploy.sh. Uses the OpenSSH
-  client built into Windows 10/11 (ssh.exe / scp.exe).
-
-.EXAMPLE
-  .\deploy.ps1 hello-stub
-  .\deploy.ps1 -All
-  .\deploy.ps1 -Rollback hello-stub
-  .\deploy.ps1 -Remove hello-stub
-  $env:VIPERA_HOST = "192.168.1.50"; .\deploy.ps1 hello-stub
-
-  Build the bundles first (WSL2 or Docker, see docs/08-build-deploy-update.md).
-  If scripts are blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-#>
 param(
   [Parameter(Position = 0, ValueFromRemainingArguments = $true)] [string[]] $Names,
   [switch] $All,
@@ -37,7 +22,7 @@ function Deploy-One([string] $name) {
   if (-not (Test-Path (Join-Path $src "module.so"))) { throw "not built: $src (run build.sh $name)" }
   Write-Host "== deploy $name -> ${Target}:$Remote/$name"
   Invoke-Remote "rm -rf $Remote/.incoming-$name && mkdir -p $Remote/.incoming-$name $Remote/.backup"
-  $files = Get-ChildItem $src | ForEach-Object { $_.FullName }   # files + web/ folder
+  $files = Get-ChildItem $src | ForEach-Object { $_.FullName }
   & scp -q -r -P $Port -o ConnectTimeout=8 @files "${Target}:$Remote/.incoming-$name/"
   if ($LASTEXITCODE -ne 0) { throw "scp failed" }
   Invoke-Remote ("set -e; viperactl stop $name >/dev/null 2>&1 || true; sleep 1; " +

@@ -7,7 +7,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: debian:trixie        # same glibc as the device image
+    container: debian:trixie
     steps:
       - name: Toolchain
         run: |

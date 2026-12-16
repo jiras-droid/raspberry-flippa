@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# deploy.sh - copy built module bundles to the device's /data/modules/ over
-# SSH, keep the previous version for rollback, and tell the core to rescan.
-# No reflashing, no core restart.
-#
-#   ./deploy.sh hello-stub [more...]      deploy out/<name>/
-#   ./deploy.sh --all                     deploy every bundle in out/
-#   ./deploy.sh --rollback <name>         restore the previous version
-#   ./deploy.sh --remove <name>           delete a module from the device
-#
-# Env: VIPERA_HOST (default vipera.local), VIPERA_USER (default vipera),
-#      VIPERA_PORT (default 22)
-# Windows: run from WSL2 / Git Bash, or use deploy.ps1 (same behaviour).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOST=${VIPERA_HOST:-vipera.local}
@@ -29,7 +17,6 @@ deploy_one() {
   echo "== deploy $name -> $USER_@$HOST:$REMOTE/$name"
   "${SSH[@]}" "rm -rf $REMOTE/.incoming-$name && mkdir -p $REMOTE/.incoming-$name $REMOTE/.backup"
   "${SCP[@]}" "$src"/* "$USER_@$HOST:$REMOTE/.incoming-$name/"
-  # stop if running, keep previous version as .backup/<name>, swap in new one
   "${SSH[@]}" "set -e
     viperactl stop $name >/dev/null 2>&1 || true
     sleep 1

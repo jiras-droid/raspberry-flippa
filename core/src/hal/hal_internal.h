@@ -1,10 +1,8 @@
-/* Internal HAL glue: one function table per bus, assembled in hal.c. */
 #ifndef VIPERA_HAL_INTERNAL_H
 #define VIPERA_HAL_INTERNAL_H
 #include <errno.h>
 #include "vipera/hal.h"
 
-/* Capability bits parsed from the manifest's [permissions].caps */
 enum {
     VP_CAP_GPIO       = 1u << 0,
     VP_CAP_SPI        = 1u << 1,
@@ -16,10 +14,9 @@ enum {
     VP_CAP_POWER      = 1u << 7,
 };
 
-unsigned hal_caps_parse(const char *csv);          /* "gpio,spi" -> bits */
-const vp_hal_api_t *hal_build(unsigned caps);      /* table for a module */
+unsigned hal_caps_parse(const char *csv);
+const vp_hal_api_t *hal_build(unsigned caps);
 
-/* Raw (unchecked) implementations, one set per file. */
 int hal_gpio_request(unsigned line, vp_gpio_dir_t dir, vp_handle_t *out);
 int hal_gpio_set(vp_handle_t h, int value);
 int hal_gpio_get(vp_handle_t h);

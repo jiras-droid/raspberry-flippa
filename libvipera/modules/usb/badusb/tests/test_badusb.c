@@ -1,4 +1,3 @@
-/* Host-side test for badusb: ./build.sh --test badusb (no Pi). */
 #include <stdio.h>
 #include "vp_test.h"
 int main(void)

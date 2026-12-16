@@ -1,16 +1,4 @@
 #!/bin/sh
-# vipera-recovery - fix a broken device without reflashing.
-#
-#   vipera-recovery status
-#   vipera-recovery safe-mode on|off   no module autostart (also: create
-#                                      vipera-safe.txt on the boot drive from Windows)
-#   vipera-recovery modules-reset      park /data/modules, restore factory modules
-#   vipera-recovery core-update FILE   install a new core tarball, keep the old one
-#   vipera-recovery core-rollback      go back to the previous core
-#   vipera-recovery core-factory       reinstall the core that shipped in the image
-#   vipera-recovery shell-rw           shell where changes to / are permanent
-#
-# Core changes are written to the read-only lower root; reboot afterwards.
 set -eu
 REC=/recovery
 LOWER=/media/root-ro
@@ -21,13 +9,13 @@ lower_rw()  { if [ -d $LOWER/etc ]; then mount -o remount,rw $LOWER; ROOT=$LOWER
 lower_ro()  { sync; if [ -d $LOWER/etc ]; then mount -o remount,ro $LOWER; else mount -o remount,ro / 2>/dev/null || true; fi; }
 rec_rw()    { mount -o remount,rw $REC; }
 rec_ro()    { sync; mount -o remount,ro $REC || true; }
-install_core() { # $1 = tarball
+install_core() {
 	tar -tzf "$1" | grep -q '^usr/bin/vipera$' || { echo "not a vipera core tarball: $1" >&2; exit 1; }
 	lower_rw
 	tar -C "$ROOT/" -xzf "$1" usr/
 	lower_ro
 }
-save_current_core() { # -> $REC/core-prev.tar.gz
+save_current_core() {
 	rec_rw
 	tar -C / -czf $REC/core-prev.tar.gz usr/bin/vipera usr/bin/viperactl usr/lib/vipera
 	rec_ro

@@ -1,4 +1,3 @@
-/* TEST FIXTURE: never heartbeats and ignores stop. Proves the watchdog. */
 #include <unistd.h>
 #include "vipera/module.h"
 static int i_(const vp_host_api_t *h, void **c) { *c = NULL; return VP_OK; }

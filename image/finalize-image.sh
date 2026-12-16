@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
-# finalize-image.sh - append the recovery (p3) and data (p4) partitions to a
-# pi-gen image, without loop devices or mounting (mke2fs -d + dd), so it runs
-# in an unprivileged container.
-#
-#   finalize-image.sh IN.img OUT.img DATA_DIR RECOVERY_DIR RECOVERY_MB DATA_MB
-#
-# Needs: sfdisk (fdisk pkg), mke2fs (e2fsprogs). Run as root so file
-# ownership in DATA_DIR (uid 1000) is kept.
 set -euo pipefail
 IN=$1 OUT=$2 DATA_DIR=$3 REC_DIR=$4 REC_MB=$5 DATA_MB=$6
-ALIGN=8192   # 4 MiB in 512-byte sectors
+ALIGN=8192
 
 cp --sparse=always "$IN" "$OUT"
-# last partition end (p2)
 read -r P2_START P2_SIZE < <(sfdisk -d "$OUT" | awk -F'[=,]' '/start=/{s=$2; z=$4} END{gsub(/ /,"",s); gsub(/ /,"",z); print s, z}')
 END=$((P2_START + P2_SIZE))
 S3=$(( (END + ALIGN - 1) / ALIGN * ALIGN ))

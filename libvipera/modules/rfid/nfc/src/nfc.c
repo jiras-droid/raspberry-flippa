@@ -9,11 +9,6 @@
 #include <unistd.h>
 #include "vipera/module.h"
 
-/* nfc - 13.56 MHz read/dump with an MFRC522 on SPI0. Reads a card UID and
- * (for MIFARE Classic) can dump blocks; write/emulate is why it is gated.
- * The dump and the tag library live on the phone.
- * MFRC522 register access over spidev (kernel handles CS).
- */
 #define SPI_BUS 0
 #define SPI_CS  0
 #define SPI_HZ  1000000u
@@ -30,25 +25,24 @@ static int mfrc_open(ctx_t *c)
     int rc = c->hal->spi_open(SPI_BUS, SPI_CS, 0, SPI_HZ, &c->spi);
     if (rc != 0) return rc;
     c->hw = 1;
-    wr(c,0x01,0x0F); usleep(1000);              /* soft reset */
+    wr(c,0x01,0x0F); usleep(1000);
     wr(c,0x2A,0x8D); wr(c,0x2B,0x3E); wr(c,0x2D,30); wr(c,0x2C,0);
     wr(c,0x15,0x40); wr(c,0x11,0x3D);
-    setb(c,0x14,0x03);                          /* antenna on */
+    setb(c,0x14,0x03);
     uint8_t ver = rd(c,0x37);
     VP_LOGI("nfc: MFRC522 version=0x%02x", ver);
     return 0;
 }
 
-/* REQA + anticollision -> UID. Returns UID length or <0. */
 static int mfrc_uid(ctx_t *c, uint8_t uid[10])
 {
     wr(c,0x0D,0x07); wr(c,0x01,0x00);
-    wr(c,0x04,0x7F); setb(c,0x0A,0x80);         /* flush FIFO */
+    wr(c,0x04,0x7F); setb(c,0x0A,0x80);
     uint8_t reqa=0x26; wr(c,0x09,reqa);
-    wr(c,0x01,0x0C); setb(c,0x0D,0x80);         /* transceive + start */
+    wr(c,0x01,0x0C); setb(c,0x0D,0x80);
     for (int i=0;i<40 && !(rd(c,0x04)&0x30);i++) usleep(1000);
     if (rd(c,0x06)&0x1B) return -1;
-    /* anticollision */
+
     wr(c,0x0D,0x00); setb(c,0x0A,0x80);
     uint8_t ac[2]={0x93,0x20}; wr(c,0x09,ac[0]); wr(c,0x09,ac[1]);
     wr(c,0x01,0x0C); setb(c,0x0D,0x80);

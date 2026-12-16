@@ -46,7 +46,7 @@ void log_msg(int level, const char *fmt, ...)
     struct tm tm;
     localtime_r(&t, &tm);
     strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tm);
-    /* journald adds its own timestamp; keep stderr short */
+
     fprintf(stderr, "<%d>%s %s\n", level == L_ERROR ? 3 : level == L_WARN ? 4 : 6, lvl[level], msg);
     snprintf(line, sizeof line, "%s %s %s", ts, lvl[level], msg);
     log_append_file(g_file, line);

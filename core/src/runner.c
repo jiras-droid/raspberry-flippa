@@ -1,14 +1,3 @@
-/* vipera-runner - executes ONE module in an isolated process.
- *
- * The core forks + execs this binary for every module start. It dlopen()s
- * module.so, checks the ABI, calls init -> run (worker thread) -> cleanup,
- * and reports over the status pipe (see ipc.h). If the module segfaults or
- * hangs, only this process dies; the core's watchdog handles the rest.
- *
- *   usage: vipera-runner <path/to/module.so>
- *   env:   VIPERA_STATUS_FD, VIPERA_INPUT_FD, VIPERA_MODULE_NAME, VIPERA_CAPS,
- *          VIPERA_DATA_DIR
- */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -41,7 +30,6 @@ static pthread_mutex_t g_conf_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static pthread_mutex_t g_wlock = PTHREAD_MUTEX_INITIALIZER;
 
-/* write a whole buffer; lines may be larger than PIPE_BUF, so keep writing */
 static void write_all(const char *p, size_t n)
 {
     while (n) {
@@ -67,7 +55,6 @@ static void emit(const char *fmt, ...)
     pthread_mutex_unlock(&g_wlock);
 }
 
-/* ---- data channel ------------------------------------------------------ */
 static int channel_ok(const char *ch)
 {
     size_t n = ch ? strlen(ch) : 0;
@@ -108,7 +95,7 @@ static int g_in_fd = -1;
 static void inq_push(const char *ch, unsigned char *data, size_t len)
 {
     pthread_mutex_lock(&g_inq_lock);
-    if (g_inq_n == INQ_MAX) {                       /* full: drop the oldest */
+    if (g_inq_n == INQ_MAX) {
         free(g_inq[g_inq_head].data);
         g_inq_head = (g_inq_head + 1) % INQ_MAX;
         g_inq_n--;
@@ -122,7 +109,6 @@ static void inq_push(const char *ch, unsigned char *data, size_t len)
     pthread_mutex_unlock(&g_inq_lock);
 }
 
-/* reads "IN <ch> <b64>" lines from the core */
 static void *input_thread(void *arg)
 {
     (void)arg;
@@ -151,7 +137,7 @@ static void *input_thread(void *arg)
         }
         len -= (size_t)(s - buf);
         memmove(buf, s, len);
-        if (len >= cap) len = 0;                    /* overlong line: drop */
+        if (len >= cap) len = 0;
     }
     free(buf);
     return NULL;
@@ -183,7 +169,6 @@ static int h_recv(char *ch, void *buf, size_t buflen, int timeout_ms)
     return rc;
 }
 
-/* ---- host API given to the module ------------------------------------ */
 static void h_log(vp_log_level_t lvl, const char *fmt, ...)
 {
     char msg[400];
@@ -227,7 +212,6 @@ static void *run_thread(void *arg)
     return NULL;
 }
 
-/* e_machine of an ELF file, or -1 */
 static int elf_machine(const char *path)
 {
     unsigned char h[20];
@@ -236,7 +220,7 @@ static int elf_machine(const char *path)
     size_t n = fread(h, 1, sizeof h, f);
     fclose(f);
     if (n < sizeof h || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return -1;
-    return h[18] | (h[19] << 8);   /* little-endian */
+    return h[18] | (h[19] << 8);
 }
 
 static void mkdir_p(const char *path)
@@ -269,7 +253,6 @@ int main(int argc, char **argv)
     snprintf(g_paths[VP_PATH_LOGS],       sizeof g_paths[0], "%s/logs/modules", g_data);
     mkdir_p(g_paths[VP_PATH_CAPTURES]);
 
-    /* Block stop signals in every thread; main thread waits for them. */
     sigset_t set;
     sigemptyset(&set);
     sigaddset(&set, SIGTERM);
@@ -335,7 +318,7 @@ int main(int argc, char **argv)
             atomic_store(&g_stop, 1);
             emit("STATE STOPPING");
             pthread_mutex_lock(&g_inq_lock);
-            pthread_cond_broadcast(&g_inq_cond);      /* wake VP_RECV waiters */
+            pthread_cond_broadcast(&g_inq_cond);
             pthread_mutex_unlock(&g_inq_lock);
             g_desc->stop(g_ctx);
         }

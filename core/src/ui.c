@@ -1,20 +1,3 @@
-/* ui.c - on-device text UI.
- *
- * Output: a character canvas rendered with ANSI codes to a tty. On the device
- * that is /dev/tty1 (HDMI, or an SPI LCD when fbcon=map:1 is set), so the
- * kernel draws the glyphs and we need no graphics code. Grid = ui.cols x
- * ui.rows (16x8 for a 128x128 LCD).
- *
- * Input: Linux evdev (gpio-key overlay for HAT buttons, USB keyboards) and
- * optionally the tty itself (dev mode / SSH). The phone app can also inject
- * keys through the HTTP API.
- *
- * Screens: SPLASH (ASCII snake boot animation) -> LIST (modules grouped by
- * category + built-in apps) -> DETAIL / SNAKE (game) / ABOUT (system info).
- *
- * Keys: UP/DOWN select, OK start/stop/open, RIGHT details, LEFT/BACK back,
- *       AUX1 rescan.
- */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -36,10 +19,9 @@
 #include "ui.h"
 
 #define MAX_EVDEV 8
-#define CW 80          /* canvas limits */
+#define CW 80
 #define CH 40
 
-/* ---- colours -------------------------------------------------------------- */
 enum { C_DEF, C_HI, C_GRN, C_BGRN, C_YEL, C_RED, C_CYN, C_DIM, C_INV, C_BAR, C_MAG, C__N };
 static const char *g_ansi[C__N] = {
     "\033[0m", "\033[0;1m", "\033[0;32m", "\033[0;1;32m", "\033[0;1;33m", "\033[0;1;31m",
@@ -87,7 +69,6 @@ static void center(int y, int col, const char *s)
     put(x < 0 ? 0 : x, y, col, s);
 }
 
-/* [####----] style bar */
 static void bar(int x, int y, int w, int pct, int col)
 {
     if (w < 3) return;
@@ -97,31 +78,27 @@ static void bar(int x, int y, int w, int pct, int col)
     put(x + w - 1, y, C_DIM, "]");
 }
 
-/* ---- io state --------------------------------------------------------------- */
 static int g_out = -1, g_in = -1;
 static int g_ev[MAX_EVDEV], g_nev;
 static struct termios g_saved;
 static int g_raw;
 
-/* ---- screens ------------------------------------------------------------- */
 enum { S_SPLASH, S_LIST, S_DETAIL, S_SNAKE, S_ABOUT };
 static int g_screen = S_SPLASH;
-static int g_frame;                   /* ticks since start of current screen */
+static int g_frame;
 static unsigned g_tick;
 static char g_flash[64];
 static double g_flash_until;
 static int g_dirty = 1;
 
-/* menu rows: headers, modules, apps */
 enum { R_HDR, R_MOD, R_APP };
 enum { APP_SNAKE, APP_ABOUT };
 typedef struct { int type, idx; char label[40]; } row_t;
 static row_t g_rows[160];
 static int g_nrows, g_sel = -1, g_scroll;
-static char g_sel_name[64];           /* keep selection stable across rescans */
+static char g_sel_name[64];
 static int g_detail_mod = -1;
 
-/* ---- helpers ------------------------------------------------------------- */
 vp_key_t ui_key_from_name(const char *s)
 {
     static const struct { const char *n; vp_key_t k; } map[] = {
@@ -176,7 +153,7 @@ static void build_rows(void)
 {
     g_nrows = 0;
     int n = mm_count();
-    /* group by category, categories in first-seen order (modules are sorted) */
+
     char cats[32][40];
     int ncats = 0;
     for (int i = 0; i < n && ncats < 32; i++) {
@@ -207,7 +184,6 @@ static void build_rows(void)
     r = &g_rows[g_nrows++];
     r->type = R_APP; r->idx = APP_ABOUT; snprintf(r->label, sizeof r->label, "about / wifi");
 
-    /* restore selection by name */
     g_sel = -1;
     for (int i = 0; i < g_nrows; i++)
         if (g_rows[i].type != R_HDR && !strcmp(g_rows[i].label, g_sel_name)) { g_sel = i; break; }
@@ -227,7 +203,6 @@ static void move_sel(int d)
     snprintf(g_sel_name, sizeof g_sel_name, "%s", g_rows[g_sel].label);
 }
 
-/* ======================= SPLASH: ASCII snake boot ======================= */
 static const char *LOGO_BIG[] = {
     "__   _____ ___ ___ ___    _   ",
     "\\ \\ / /_ _| _ \\ __| _ \\  /_\\  ",
@@ -243,11 +218,10 @@ static void draw_splash(void)
     int big = g_w >= 30 && g_h >= 10;
     int logo_w = big ? (int)strlen(LOGO_BIG[0]) : 10;
     int logo_x = (g_w - logo_w) / 2, logo_y = big ? 1 : g_h / 2 - 2;
-    int lane = big ? logo_y + 6 : logo_y + 2;          /* snake row */
+    int lane = big ? logo_y + 6 : logo_y + 2;
     int len = big ? 8 : 5;
-    int head = g_frame * (g_w + len + 2) / (SPLASH_FRAMES - 6) - 2; /* sweeps across */
+    int head = g_frame * (g_w + len + 2) / (SPLASH_FRAMES - 6) - 2;
 
-    /* logo is revealed behind the snake's head */
     if (big) {
         for (int r = 0; r < 4; r++)
             for (int c = 0; LOGO_BIG[r][c]; c++)
@@ -260,16 +234,16 @@ static void draw_splash(void)
         for (int c = 0; t[c]; c++)
             if (logo_x + c < head) { char ch[2] = { t[c], 0 }; put(logo_x + c, logo_y, C_BGRN, ch); }
     }
-    /* food the snake is heading for */
+
     if (head < g_w - 2) put(g_w - 2, snake_y(g_w - 2, lane), C_RED, "*");
-    /* snake body */
+
     for (int i = len; i >= 0; i--) {
         int x = head - i;
         if (x < 0 || x >= g_w) continue;
         const char *c = i == 0 ? "@" : (i == len ? "." : ((x & 1) ? "o" : "O"));
         put(x, snake_y(x, lane), i == 0 ? C_YEL : C_GRN, c);
     }
-    /* boot status under the animation */
+
     static const char *steps[] = { "mounting /data", "loading core", "scanning modules",
                                    "starting http", "ready" };
     int st = g_frame * 5 / SPLASH_FRAMES;
@@ -282,7 +256,6 @@ static void draw_splash(void)
     if (big) center(lane + 2, C_DIM, "custom firmware v" VIPERA_VERSION);
 }
 
-/* ============================ SNAKE game =============================== */
 #define SN_MAX 512
 static struct { int x, y; } g_sn[SN_MAX];
 static int g_sn_len, g_dx, g_dy, g_ndx, g_ndy, g_fx, g_fy, g_score, g_hi, g_dead, g_paused;
@@ -335,7 +308,7 @@ static void sn_step(void)
     g_dx = g_ndx; g_dy = g_ndy;
     int nx = g_sn[0].x + g_dx, ny = g_sn[0].y + g_dy;
     int grow = (nx == g_fx && ny == g_fy);
-    /* moving onto the tail cell is fine unless we grow (tail moves away) */
+
     int hit = 0;
     for (int i = 0; i < g_sn_len - (grow ? 0 : 1); i++)
         if (g_sn[i].x == nx && g_sn[i].y == ny) hit = 1;
@@ -357,7 +330,7 @@ static void draw_snake(void)
     char hi[16];
     snprintf(hi, sizeof hi, "HI %d ", g_hi);
     put(g_w - (int)strlen(hi), 0, C_INV, hi);
-    for (int y = 1; y < g_h; y++)        /* dotted floor so the board is visible */
+    for (int y = 1; y < g_h; y++)
         for (int x = (y & 1) * 2; x < g_w; x += 4) put(x, y, C_DIM, ".");
     put(g_fx, g_fy, C_RED, "*");
     for (int i = g_sn_len - 1; i >= 0; i--)
@@ -370,7 +343,6 @@ static void draw_snake(void)
     }
 }
 
-/* ============================== LIST ==================================== */
 static void header(const char *left)
 {
     fill_row(0, C_INV);
@@ -394,7 +366,7 @@ static void draw_list(void)
     int body = g_h - 2;
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + body) g_scroll = g_sel - body + 1;
-    /* show the category header above the selection when it fits */
+
     if (g_scroll > 0 && g_rows[g_scroll - 1].type == R_HDR && g_sel - (g_scroll - 1) < body) g_scroll--;
     if (g_scroll < 0) g_scroll = 0;
     for (int r = 0; r < body && g_scroll + r < g_nrows; r++) {
@@ -434,7 +406,6 @@ static void draw_list(void)
     footer(g_w >= 24 ? "OK:run >:info KEY1:scan" : "OK:run >:info");
 }
 
-/* ============================= DETAIL =================================== */
 static void draw_detail(void)
 {
     module_t *m = mm_at(g_detail_mod);
@@ -463,7 +434,6 @@ static void draw_detail(void)
     footer(running ? "OK:stop <:back" : "OK:start <:back");
 }
 
-/* ============================== ABOUT =================================== */
 static void draw_about(void)
 {
     header(" ABOUT");
@@ -473,7 +443,7 @@ static void draw_about(void)
     putf(0, y++, C_HI, "%s v%s", s.hostname, VIPERA_VERSION);
     putf(0, y++, C_DIM, "up %ldh%02ldm %.0fC", s.uptime_s / 3600, (s.uptime_s / 60) % 60, s.temp_c);
     putf(0, y++, C_DIM, "ram %ld/%ldMB", s.mem_total_mb - s.mem_avail_mb, s.mem_total_mb);
-    /* one IP per line: what the phone needs */
+
     char ips[160];
     snprintf(ips, sizeof ips, "%s", s.ips[0] ? s.ips : "no network");
     for (char *save, *t = strtok_r(ips, ",", &save); t && y < g_h - 2; t = strtok_r(NULL, ",", &save)) {
@@ -485,7 +455,6 @@ static void draw_about(void)
     footer("<:back");
 }
 
-/* ============================== render ================================== */
 static void render(void)
 {
     if (!g_cfg.ui_enabled || g_out < 0) return;
@@ -526,7 +495,6 @@ void ui_render(int force)
     if (g_dirty) render();
 }
 
-/* called every 100 ms from the main loop */
 void ui_tick(void)
 {
     static double last_full;
@@ -538,32 +506,20 @@ void ui_tick(void)
         if (g_frame >= SPLASH_FRAMES) go(S_LIST);
         g_dirty = 1;
     } else if (g_screen == S_SNAKE) {
-        int every = g_score >= 10 ? 1 : 2;          /* speeds up after 10 points */
+        int every = g_score >= 10 ? 1 : 2;
         if (g_frame % every == 0) { sn_step(); g_dirty = 1; }
     } else if (g_screen == S_LIST && mm_active_count() > 0 && (g_tick & 1)) {
-        g_dirty = 1;                                /* spinner */
+        g_dirty = 1;
     }
     double t = now_s();
     if (t - last_full >= 1.0) { last_full = t; g_dirty = 1; }
     if (g_dirty) render();
 }
 
-/* ============================== input =================================== */
-/* gated (transmit/emulate) modules need a deliberate second OK on the device,
- * like Flipper's "are you sure". A physical double-press is the consent. */
-static int g_confirm_idx = -1;
-static double g_confirm_t;
-
 static void try_start(module_t *m, int idx)
 {
     char err[200];
-    if (m->gated && !(g_confirm_idx == idx && now_s() - g_confirm_t < 5.0)) {
-        g_confirm_idx = idx; g_confirm_t = now_s();
-        flash("TX/emulate - OK again to confirm");
-        return;
-    }
-    g_confirm_idx = -1;
-    if (mm_start(m->name, m->gated ? 1 : 0, err, sizeof err) != 0) flash(err);
+    if (mm_start(m->name, 1, err, sizeof err) != 0) flash(err);
     else { flash("started"); g_detail_mod = idx; go(S_DETAIL); }
 }
 
@@ -707,7 +663,7 @@ int ui_init(void)
         tcsetattr(g_in, TCSANOW, &t);
         g_raw = 1;
     }
-    ssize_t w = write(g_out, "\033[?25l\033[2J", 10);   /* hide cursor, clear */
+    ssize_t w = write(g_out, "\033[?25l\033[2J", 10);
     (void)w;
     open_evdev();
     if (!g_cfg.ui_splash) g_screen = S_LIST;

@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
-# build.sh - compile every module in modules/<category>/<name>/ into a
-# loadable bundle (out/<name>/{module.so,manifest.toml}) + a tarball, and
-# regenerate index.toml.
-#
-#   ./build.sh                    cross-compile all modules for the Pi 4 (aarch64)
-#   ./build.sh hello-stub         only these modules
-#   ./build.sh --native           build for this PC (for local testing)
-#   ./build.sh --test [names]     build + run host-side tests (tests/*.c)
-#   ./build.sh --index            only regenerate index.toml
-#   ./build.sh --clean
-#
-# Env: CROSS (default aarch64-linux-gnu-), VIPERA_INCLUDE (path to the core's
-#      include/ dir; default ../core/include), JOBS.
-#
-# Windows: run inside WSL2 (Ubuntu) or with Docker:
-#   docker run --rm -v "%cd%":/src -w /src/libvipera debian:trixie bash -c \
-#     "apt-get update && apt-get install -y make gcc-aarch64-linux-gnu && ./build.sh"
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE"
-# shellcheck source=mk/toml.sh
 . mk/toml.sh
 
 CROSS=${CROSS-aarch64-linux-gnu-}
@@ -90,7 +72,6 @@ for m in "${MANIFESTS[@]}"; do
   if [ "$MODE" = test ]; then
     make -s -f mk/module.mk MODULE_DIR="$dir" OUT="out/test-$name" CROSS="" test
   else
-    # -B: always rebuild, so switching between --native and cross never reuses a stale .so
     make -s -B -f mk/module.mk MODULE_DIR="$dir" OUT="$out" CROSS="$CROSS" "$out/module.so"
     tar -C out -czf "out/$name-$ver.tar.gz" "$name"
     echo "   -> $out/ and out/$name-$ver.tar.gz"

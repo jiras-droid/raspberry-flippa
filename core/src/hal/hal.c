@@ -1,6 +1,3 @@
-/* HAL assembly + permission checks.
- * Each public entry checks the module's capability bits before calling the
- * raw implementation, so a module cannot touch a bus it did not declare. */
 #include <string.h>
 #include <strings.h>
 #include "hal_internal.h"

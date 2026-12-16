@@ -1,17 +1,3 @@
-/* main.c - vipera core daemon.
- *
- *   vipera [-c extra.conf] [--dev DIR] [--no-ui] [--no-http]
- *
- * Config is layered: /etc/vipera/vipera.conf (read-only image defaults),
- * then /data/config/vipera.conf (your overrides), then any -c files.
- * --dev DIR runs everything under DIR (for testing on a PC): data in DIR,
- * UI on this terminal, runner next to this binary.
- *
- * Single-threaded poll() loop:
- *   signalfd  SIGCHLD -> reap modules, SIGTERM/INT -> shutdown, SIGHUP -> rescan
- *   timerfd   100 ms   -> module watchdog, UI animation/refresh, systemd watchdog ping
- *   module status pipes, UI input devices, control socket, HTTP
- */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -39,7 +25,6 @@
 
 core_cfg_t g_cfg;
 
-/* ---- systemd notify, without linking libsystemd ------------------------- */
 static void sd_notify_msg(const char *msg)
 {
     const char *path = getenv("NOTIFY_SOCKET");
@@ -50,7 +35,7 @@ static void sd_notify_msg(const char *msg)
     size_t len = strlen(path);
     if (len >= sizeof su.sun_path) { close(fd); return; }
     memcpy(su.sun_path, path, len);
-    if (su.sun_path[0] == '@') su.sun_path[0] = 0;   /* abstract namespace */
+    if (su.sun_path[0] == '@') su.sun_path[0] = 0;
     sendto(fd, msg, strlen(msg), 0, (struct sockaddr *)&su,
            (socklen_t)(offsetof(struct sockaddr_un, sun_path) + len));
     close(fd);
@@ -114,9 +99,6 @@ static void cfg_apply(conf_t *c)
     if (g_cfg.ui_rows < 3) g_cfg.ui_rows = 3;
 }
 
-/* Safe mode: no autostart. Triggered by a flag file you can create from
- * Windows on the FAT boot partition, by /data/config/SAFE_MODE, or by the
- * core failing to stay up for 60 s on 3 boots in a row. */
 static int g_bootcount_reset_done;
 static char g_bootcount_path[400];
 
@@ -221,11 +203,10 @@ int main(int argc, char **argv)
     char corelog[PATH_MAX];
     snprintf(corelog, sizeof corelog, "%s/logs/core.log", g_cfg.data_dir);
     log_init(corelog, 1024 * 1024, L_INFO);
-    if (dev && g_cfg.ui_enabled && !freopen("/dev/null", "w", stderr)) return 1; /* keep the terminal for the UI */
+    if (dev && g_cfg.ui_enabled && !freopen("/dev/null", "w", stderr)) return 1;
     LOGI("vipera %s starting (abi %d.%d), data=%s", VIPERA_VERSION, VP_ABI_MAJOR, VP_ABI_MINOR, g_cfg.data_dir);
     check_safe_mode();
 
-    /* signals via signalfd */
     sigset_t set;
     sigemptyset(&set);
     sigaddset(&set, SIGCHLD);
@@ -290,7 +271,7 @@ int main(int argc, char **argv)
                     g_bootcount_reset_done = 1;
                 }
             } else if (server_handle_fd(fd)) {
-                /* handled */
+
             } else if (!ui_handle_fd(fd)) {
                 mm_handle_fd(fd);
             }
@@ -300,7 +281,7 @@ int main(int argc, char **argv)
     LOGI("shutting down");
     sd_notify_msg("STOPPING=1");
     mm_stop_all_blocking(g_cfg.stop_grace_s);
-    FILE *bc = fopen(g_bootcount_path, "w");   /* clean exit is not a boot failure */
+    FILE *bc = fopen(g_bootcount_path, "w");
     if (bc) { fputs("0\n", bc); fclose(bc); }
     ui_shutdown();
     server_shutdown();

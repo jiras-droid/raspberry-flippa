@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# new-module.sh - create a new, empty module from the hello-stub template.
-#
-#   ./new-module.sh <category> <name> [--radio none|receive-only|transmit-capable]
-#   e.g. ./new-module.sh tools my-first-module
-#
-# Creates modules/<category>/<name>/ with manifest.toml, src/<name>.c (the
-# five entry points, doing nothing), tests/, README.md and build.mk, then
-# refreshes index.toml. The module builds and runs immediately; it behaves
-# like hello-stub until you replace module_run().
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE"
@@ -31,20 +22,17 @@ DST=modules/$CAT/$NAME
 IDENT=${NAME//-/_}
 mkdir -p "$DST/src" "$DST/tests"
 
-# source: the stub's entry points with names swapped
 sed -e "s/hello-stub/$NAME/g" -e "s/hello_stub/$IDENT/g" -e "s/hello %d/$NAME %d/" \
     -e "s/^ \* $NAME - empty reference module (template for every future module)\./ * $NAME - TODO: one-line description./" \
     "$TEMPLATE/src/hello_stub.c" > "$DST/src/$IDENT.c"
 sed -e "s/hello-stub/$NAME/g" -e "s/hello_stub/$IDENT/g" \
     "$TEMPLATE/tests/test_hello_stub.c" > "$DST/tests/test_$IDENT.c"
 cp "$TEMPLATE/build.mk" "$DST/build.mk"
-# phone-side code (runs in the phone browser); delete web/ if you don't need it
 mkdir -p "$DST/web"
 sed -e "s/hello-stub/$NAME/g" -e "s/HELLO-STUB/$(echo "$NAME" | tr a-z A-Z)/g" \
     "$TEMPLATE/web/ui.js" > "$DST/web/ui.js"
 
 cat > "$DST/manifest.toml" <<M
-# $NAME - module manifest. See docs/04-plugin-abi.md for every field.
 
 [module]
 name = "$NAME"
@@ -56,20 +44,20 @@ entry = "module.so"
 author = ""
 
 [hardware]
-required = []               # physical parts, e.g. ["cc1101"]
-buses = []                  # exclusive while running, e.g. ["spi0.1"]
-gpio = []                   # exclusive while running, e.g. ["gpio17"]
+required = []
+buses = []
+gpio = []
 
 [radio]
-mode = "$RADIO"             # none | receive-only | transmit-capable
+mode = "$RADIO"
 
 [resources]
 ram_mb = 8
-timeout_s = 0               # 0 = runs until stopped
-heartbeat_s = 5             # call VP_HEARTBEAT()/VP_PROGRESS() at least this often
+timeout_s = 0
+heartbeat_s = 5
 
 [legal]
-label = "TODO"              # SAFE | RX-ONLY | TX-LICENSED | LAB-ONLY | OWN-DEVICES-ONLY
+label = "TODO"
 notes = ""
 
 [deps]
@@ -78,11 +66,10 @@ packages = []
 min_core = "0.1.0"
 
 [permissions]
-caps = []                   # gpio, spi, i2c, uart, display, input, usb_gadget, power
+caps = []
 M
 
 cat > "$DST/README.md" <<R
-# $NAME
 
 TODO: what it does, what hardware it needs, how to wire it.
 
@@ -93,12 +80,10 @@ TODO: what it does, what hardware it needs, how to wire it.
 | Legal label | TODO |
 | Caps | (none yet) |
 
-## Build / test / deploy
-
 \`\`\`bash
-./build.sh --test $NAME     # host-side lifecycle test
-./build.sh $NAME            # cross-compile for the Pi
-./deploy.sh $NAME           # copy to the device and rescan
+./build.sh --test $NAME
+./build.sh $NAME
+./deploy.sh $NAME
 \`\`\`
 R
 

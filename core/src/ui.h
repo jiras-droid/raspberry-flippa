@@ -1,6 +1,3 @@
-/* ui.h - button/LCD menu. Renders text to a tty (HDMI console, or an SPI
- * LCD that fbcon is mapped to) and reads keys from evdev (gpio-key overlay,
- * USB keyboard) and optionally the tty itself. */
 #ifndef VIPERA_UI_H
 #define VIPERA_UI_H
 #include <poll.h>
@@ -9,9 +6,9 @@
 int  ui_init(void);
 void ui_shutdown(void);
 int  ui_fill_pollfds(struct pollfd *p, int max);
-int  ui_handle_fd(int fd);   /* 1 if fd was a UI input */
+int  ui_handle_fd(int fd);
 void ui_key(vp_key_t k);
 void ui_render(int force);
-void ui_tick(void);          /* every 100 ms: animations, game, refresh */
+void ui_tick(void);
 vp_key_t ui_key_from_name(const char *s);
 #endif

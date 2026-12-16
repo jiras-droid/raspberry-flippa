@@ -9,15 +9,6 @@
 #include <unistd.h>
 #include "vipera/module.h"
 
-/* badusb - run a DuckyScript payload as a USB HID keyboard over the Pi 4's
- * USB-C (OTG) port. This is gated (OWN-DEVICES-ONLY): only use it on computers
- * you own or are authorized to test. The payload is sent from the phone on
- * channel "payload"; nothing runs until you send one.
- *
- * HAL gap: usb_gadget_enable/usb_hid_write need a real configfs HID gadget
- * (/dev/hidg0) and dwc2 in peripheral mode. Until then this loads and reports
- * that the gadget is unavailable.
- */
 typedef struct { atomic_int stop; const vp_hal_api_t *hal; int hid; char st[48]; } ctx_t;
 
 static uint8_t to_hid(char ch, uint8_t *mod)

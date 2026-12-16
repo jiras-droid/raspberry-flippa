@@ -1,30 +1,10 @@
-
-# ---------------- vipera ----------------
 [all]
-# Buses for future modules (also enabled: /dev/spidev0.*, /dev/i2c-1, /dev/serial0)
 dtparam=spi=on
 dtparam=i2c_arm=on
 enable_uart=1
-# GPU memory is useless here; keep RAM for modules (1 GB board)
 gpu_mem=16
 
 [pi4]
-# USB-C port in OTG / peripheral mode for USB gadget modules (HID, ECM, ACM).
-# NOTE: the USB-C port is also the power input. In gadget mode the Pi is
-# powered by the host, or feed 5 V into GPIO pins 2/4 instead.
 dtoverlay=dwc2,dr_mode=otg
 
 [all]
-# ---- Example: Waveshare 1.44" LCD HAT (ST7735S 128x128 + joystick + 3 keys)
-# Uncomment, then add  fbcon=map:1  to cmdline.txt so tty1 shows on the LCD.
-# Pins are from that HAT's wiki - check yours before enabling.
-#dtoverlay=fbtft,spi0-0,st7735r,width=128,height=128,reset_pin=27,dc_pin=25,led_pin=24,speed=40000000,bgr
-#dtoverlay=gpio-key,gpio=6,keycode=103,label="UP"
-#dtoverlay=gpio-key,gpio=19,keycode=108,label="DOWN"
-#dtoverlay=gpio-key,gpio=5,keycode=105,label="LEFT"
-#dtoverlay=gpio-key,gpio=26,keycode=106,label="RIGHT"
-#dtoverlay=gpio-key,gpio=13,keycode=28,label="OK"
-#dtoverlay=gpio-key,gpio=21,keycode=59,label="KEY1"
-#dtoverlay=gpio-key,gpio=20,keycode=1,label="KEY2-BACK"
-#dtoverlay=gpio-key,gpio=16,keycode=61,label="KEY3"
-# ---------------- /vipera ----------------

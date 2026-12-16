@@ -1,11 +1,3 @@
-# Build the flashable SD card image on GitHub (no Linux machine needed).
-# Actions tab -> "image" -> Run workflow. Takes ~45-90 min.
-# Needs repository secrets (Settings -> Secrets and variables -> Actions):
-#   VIPERA_IMAGE_PASSWORD  SSH/sudo password
-#   VIPERA_AP_PSK          phone hotspot password (8+ chars)
-#   VIPERA_WEB_TOKEN       phone app access token
-#   VIPERA_SSH_PUBKEY      optional Download the .img.xz from the
-# run's artifacts and flash it with Raspberry Pi Imager.
 name: image
 on:
   workflow_dispatch:

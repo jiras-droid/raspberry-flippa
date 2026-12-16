@@ -1,6 +1,3 @@
-# badusb - module manifest. See docs/04-plugin-abi.md.
-# USB HID keyboard injection (DuckyScript)
-
 [module]
 name = "badusb"
 version = "0.1.0"
@@ -25,7 +22,6 @@ heartbeat_s = 10
 
 [legal]
 label = "OWN-DEVICES-ONLY"
-notes = "Only on computers you own or are explicitly authorized to test."
 
 [deps]
 modules = []

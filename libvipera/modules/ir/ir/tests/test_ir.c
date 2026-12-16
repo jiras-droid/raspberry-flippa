@@ -1,6 +1,3 @@
-/* Host-side test for ir: ./build.sh --test ir (no Pi).
- * HAL is -ENOSYS in the mock, so this checks it loads, takes a phone
- * command, reports status and stops cleanly. */
 #include <stdio.h>
 #include "vp_test.h"
 int main(void)

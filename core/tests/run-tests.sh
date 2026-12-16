@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Integration test for the core on a Linux PC (or WSL2):
-# starts vipera in --dev mode with test fixtures + the hello-stub module and
-# checks start, exit OK, crash isolation, watchdog, stop, one-active policy.
 set -euo pipefail
 BUILD=$(cd "${1:-build}" && pwd)
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +23,6 @@ abi = 1
 heartbeat_s = $hb
 M
 done
-# the real stub module, built with the same compiler
 mkdir -p "$DEV/modules/hello-stub"
 ${CC:-cc} -O2 -fPIC -shared -fvisibility=hidden -I"$ROOT/core/include" \
   -o "$DEV/modules/hello-stub/module.so" "$ROOT"/libvipera/modules/system/hello-stub/src/*.c

@@ -1,6 +1,4 @@
 #!/bin/bash -e
-# Minimal base on top of pi-gen stage0+stage1 (we skip stage2 "Lite" on
-# purpose: no build tools, no desktop, no extras).
 
 if [ -n "${PUBKEY_SSH_FIRST_USER}" ]; then
 	install -v -m 0700 -o 1000 -g 1000 -d "${ROOTFS_DIR}/home/${FIRST_USER_NAME}/.ssh"

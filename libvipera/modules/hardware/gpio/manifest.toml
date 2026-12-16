@@ -1,6 +1,3 @@
-# gpio - module manifest. See docs/04-plugin-abi.md.
-# Read/write GPIO pins and simple PWM
-
 [module]
 name = "gpio"
 version = "0.1.0"
@@ -25,7 +22,6 @@ heartbeat_s = 5
 
 [legal]
 label = "SAFE"
-notes = "Local pins only. No radio."
 
 [deps]
 modules = []

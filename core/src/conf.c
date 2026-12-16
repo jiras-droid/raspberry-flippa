@@ -47,8 +47,6 @@ static char *trim(char *s)
     return s;
 }
 
-/* Parse one quoted string starting at *p (pointing at '"'). Writes into out,
- * advances *p past the closing quote. */
 static void parse_qstr(const char **p, char *out, size_t outsz)
 {
     const char *s = *p + 1;
@@ -91,7 +89,7 @@ static void parse_value(const char *raw, char *out, size_t outsz)
             out[o] = 0;
         }
     } else {
-        /* bare value: number / bool, stop at comment */
+
         size_t n = strcspn(p, "#");
         if (n >= outsz) n = outsz - 1;
         memcpy(out, p, n); out[n] = 0;
@@ -119,7 +117,7 @@ int conf_load_file(conf_t *c, const char *path)
         if (!eq) continue;
         *eq = 0;
         char *k = trim(s), *v = trim(eq + 1);
-        /* strip surrounding quotes on keys like "my-key" = 1 */
+
         if (*k == '"') { k++; char *q = strchr(k, '"'); if (q) *q = 0; }
         char val[1024], full[512];
         parse_value(v, val, sizeof val);

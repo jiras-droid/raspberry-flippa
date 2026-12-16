@@ -1,4 +1,3 @@
-/* Host-side test for subghz: ./build.sh --test subghz (no Pi). */
 #include <stdio.h>
 #include "vp_test.h"
 int main(void)

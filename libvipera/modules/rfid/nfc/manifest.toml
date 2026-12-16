@@ -1,6 +1,3 @@
-# nfc - module manifest. See docs/04-plugin-abi.md.
-# 13.56 MHz NFC/RFID read and dump (MFRC522)
-
 [module]
 name = "nfc"
 version = "0.1.0"
@@ -25,7 +22,6 @@ heartbeat_s = 10
 
 [legal]
 label = "OWN-DEVICES-ONLY"
-notes = "Read/dump/emulate only tags you own or are authorized to test."
 
 [deps]
 modules = []

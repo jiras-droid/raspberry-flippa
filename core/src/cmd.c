@@ -1,5 +1,3 @@
-/* cmd.c - text command interpreter shared by the control socket
- * (viperactl) and the HTTP endpoint. Keep commands one line. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +31,7 @@ static void print_module(sbuf_t *o, module_t *m, int detail)
     }
 }
 
-static void js(sbuf_t *o, const char *s)   /* JSON string */
+static void js(sbuf_t *o, const char *s)
 {
     sb_printf(o, "\"");
     for (; s && *s; s++) {
@@ -45,7 +43,6 @@ static void js(sbuf_t *o, const char *s)   /* JSON string */
     sb_printf(o, "\"");
 }
 
-/* Whole device state for the phone app: GET /api/state.json */
 static void cmd_json(sbuf_t *o)
 {
     sysinfo_t s;
@@ -78,7 +75,7 @@ static void cmd_json(sbuf_t *o)
         sb_printf(o, ",\"enabled\":%s,\"valid\":%s,\"reason\":", m->enabled ? "true" : "false",
                   m->valid ? "true" : "false");
         js(o, m->invalid_reason);
-        sb_printf(o, ",\"ui\":%s,\"gated\":%s,\"crashes\":%d,\"log\":[", m->has_ui ? "true" : "false", m->gated ? "true" : "false", m->crashes);
+        sb_printf(o, ",\"ui\":%s,\"crashes\":%d,\"log\":[", m->has_ui ? "true" : "false", m->crashes);
         for (int k = 0; k < m->log_n; k++) {
             int idx = (m->log_head - m->log_n + k + MM_LOG_LINES) % MM_LOG_LINES;
             if (k) sb_printf(o, ",");
@@ -146,7 +143,7 @@ int cmd_exec(const char *line, sbuf_t *o)
         snprintf(path, sizeof path, "%s/logs/modules/%s.log", g_cfg.data_dir, a);
         FILE *f = fopen(path, "r");
         if (!f) { sb_printf(o, "ERR no log for %s\n", a); return -1; }
-        /* last ~40 lines */
+
         char lines[40][256];
         int n = 0;
         while (fgets(lines[n % 40], sizeof lines[0], f)) n++;

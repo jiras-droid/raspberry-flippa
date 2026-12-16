@@ -49,9 +49,6 @@ static int n_ue(const char *f) NOSYS()
 static int n_uh(const uint8_t *r, size_t n) NOSYS()
 static int n_pr(vp_power_t *o) NOSYS()
 
-/* ---- data channel mock -------------------------------------------------
- * publish: printed and remembered (vp_test_published()).
- * recv: served from a FIFO you fill with vp_test_push_input(). */
 #define MQ 32
 typedef struct { char ch[VP_CHANNEL_MAX]; unsigned char d[512]; size_t n; } tmsg_t;
 static tmsg_t g_in[MQ], g_out[MQ];

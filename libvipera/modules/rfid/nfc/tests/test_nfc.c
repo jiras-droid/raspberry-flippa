@@ -1,4 +1,3 @@
-/* Host-side test for nfc: ./build.sh --test nfc (no Pi). */
 #include <stdio.h>
 #include "vp_test.h"
 int main(void)

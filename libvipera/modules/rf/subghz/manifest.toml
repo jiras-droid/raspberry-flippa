@@ -1,6 +1,3 @@
-# subghz - module manifest. See docs/04-plugin-abi.md.
-# Sub-GHz capture, frequency scan and replay (CC1101)
-
 [module]
 name = "subghz"
 version = "0.1.0"
@@ -25,7 +22,6 @@ heartbeat_s = 10
 
 [legal]
 label = "TX-LICENSED"
-notes = "Transmit only on bands/devices you may legally use. See docs/01 legal notes."
 
 [deps]
 modules = []

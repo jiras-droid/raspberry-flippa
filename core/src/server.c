@@ -1,13 +1,3 @@
-/* server.c - control socket (always on) and optional tiny HTTP endpoint.
- * Both are served from the main poll loop, one short request per
- * connection, and both feed the same cmd_exec() so the HTTP API mirrors
- * exactly what the buttons and viperactl can do.
- *
- * The one long-lived connection is GET /api/events (Server-Sent Events):
- * the phone keeps it open and receives module data (VP_PUBLISH) and
- * "state changed" hints. Those sockets are non-blocking with a bounded
- * output buffer; a phone that falls too far behind is dropped and simply
- * reconnects (EventSource does that by itself). */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -32,9 +22,8 @@
 static int g_ctl = -1, g_http = -1;
 static void http_reply(int c, int code, const char *type, const char *body, size_t len);
 
-/* ---- SSE clients (GET /api/events) ------------------------------------ */
 #define SSE_MAX      8
-#define SSE_OUT_MAX  (512 * 1024)     /* per-client backlog before we drop it */
+#define SSE_OUT_MAX  (512 * 1024)
 typedef struct { int fd; char *out; size_t len, cap; } sse_t;
 static sse_t g_sse[SSE_MAX];
 static double g_sse_last_ka;
@@ -92,7 +81,6 @@ static void sse_broadcast(const char *head, const char *body, size_t bl, const c
         if (g_sse[i].fd > 0) sse_queue(&g_sse[i], head, hl, body, bl, tail, tl);
 }
 
-/* modmgr hook: a module called VP_PUBLISH. b64 is already safe for JSON. */
 static void on_publish(const char *module, const char *ch, const char *b64)
 {
     if (!sse_count()) return;
@@ -129,7 +117,7 @@ int server_init(void)
 {
     for (int i = 0; i < SSE_MAX; i++) g_sse[i].fd = -1;
     mm_set_publish_hook(on_publish);
-    /* control socket */
+
     char dir[300];
     snprintf(dir, sizeof dir, "%s", g_cfg.ctl_sock);
     char *slash = strrchr(dir, '/');
@@ -214,7 +202,6 @@ static const char INDEX_HTML[] =
     "b.append(n+' ');add('start','start/'+n);add('stop','stop/'+n);br()})}"
     "load();setInterval(load,2000)</script></body></html>";
 
-/* Serve <dir>/<name>. Only plain names: no "..", no "/". */
 static int serve_file_from(int c, const char *dir, const char *name)
 {
     static const struct { const char *ext, *type; } types[] = {
@@ -265,7 +252,6 @@ static int name_ok(const char *s, size_t max)
     return n > 0 && n < max && strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789._-") == n && s[0] != '.';
 }
 
-/* POST /api/send/<module>/<channel>, raw body = payload */
 static void api_send(int c, const char *rest, const char *body, size_t blen)
 {
     char mod[64], ch[VP_CHANNEL_MAX];
@@ -297,7 +283,6 @@ static void start_events(int c)
     LOGI("event listener connected (%d)", sse_count());
 }
 
-/* Read headers (+ body up to Content-Length). Returns header length or -1. */
 static long read_request(int c, char *req, size_t cap, size_t *got)
 {
     size_t n = 0;
@@ -308,7 +293,7 @@ static long read_request(int c, char *req, size_t cap, size_t *got)
         n += (size_t)r;
         req[n] = 0;
         if ((end = strstr(req, "\r\n\r\n"))) break;
-        if (n > 4096) break;                         /* headers too big */
+        if (n > 4096) break;
     }
     *got = n;
     if (!end) return -1;
@@ -316,7 +301,7 @@ static long read_request(int c, char *req, size_t cap, size_t *got)
     const char *cl = strcasestr(req, "\nContent-Length:");
     size_t want = cl ? strtoul(cl + 16, NULL, 10) : 0;
     if (want > cap - 1 - (size_t)hl) return -2;
-    struct timeval tv = { 3, 0 };                    /* bodies get a bit longer */
+    struct timeval tv = { 3, 0 };
     setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     while (n < (size_t)hl + want) {
         ssize_t r = read(c, req + n, (size_t)hl + want - n);
@@ -327,18 +312,6 @@ static long read_request(int c, char *req, size_t cap, size_t *got)
     return hl;
 }
 
-/*
- * GET  /                    phone app (or a tiny built-in page)
- * GET  /m/<module>/<file>   a module's phone-side code (<module dir>/web/)
- * GET  /api/list | /api/status | /api/status/<name> | /api/logs/<name> | /api/version
- * GET  /api/state.json      everything the phone app shows
- * GET  /api/events          Server-Sent Events: module data + state hints
- * POST /api/start/<name> | /api/stop[/<name>] | /api/rescan | /api/key/<key>
- *      /api/enable/<name> | /api/disable/<name>
- * POST /api/send/<module>/<channel>   body = bytes for the module's VP_RECV
- * Token: header X-Vipera-Token, or ?token= (EventSource can't set headers).
- * Returns 1 if the socket was handed over (SSE) and must not be closed.
- */
 static int serve_http(int c)
 {
     static char req[VP_PUBLISH_MAX + 8192];
@@ -368,7 +341,7 @@ static int serve_http(int c)
         }
     }
     if (!strcmp(path, "/")) {
-        /* phone app if installed, else the minimal built-in page */
+
         if (!serve_file(c, "index.html"))
             http_reply(c, 200, "text/html", INDEX_HTML, sizeof INDEX_HTML - 1);
         return 0;
@@ -395,7 +368,6 @@ static int serve_http(int c)
         return 0;
     }
 
-    /* /api/a/b -> "a b" */
     char cmd[256];
     snprintf(cmd, sizeof cmd, "%s", path + 5);
     for (char *p = cmd; *p; p++) if (*p == '/') *p = ' ';
@@ -419,7 +391,7 @@ int server_handle_fd(int fd)
         char tmp[256];
         ssize_t r = recv(fd, tmp, sizeof tmp, MSG_DONTWAIT);
         if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
-            sse_close(&g_sse[i]);                 /* phone went away */
+            sse_close(&g_sse[i]);
             LOGI("event listener left (%d)", sse_count());
         } else {
             sse_flush(&g_sse[i]);

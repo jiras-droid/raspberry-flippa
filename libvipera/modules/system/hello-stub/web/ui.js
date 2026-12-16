@@ -1,20 +1,3 @@
-// hello-stub phone-side code: runs IN THE PHONE'S BROWSER, not on the Pi.
-//
-// This is where a real module would do its heavy lifting: decode raw
-// captures the Pi published, draw charts, keep a library in localStorage,
-// export files, call cloud APIs... The Pi stays a lean receiver/outputter.
-//
-// The phone app calls mount(api) when you open this module's sheet:
-//   api.el            <div> to draw into
-//   api.on(ch, fn)    subscribe to VP_PUBLISH(ch, ...) from the module ("*" = all)
-//                     fn(msg): msg.bytes (Uint8Array), msg.text(), msg.json(), msg.t
-//   api.send(ch, x)   deliver x (string | Uint8Array | object->JSON) to VP_RECV
-//   api.state()       this module's entry from /api/state.json
-//   api.recent()      messages received before the sheet was opened
-//   api.toast(msg)
-// Return { destroy() } to clean up (timers etc.); subscriptions are removed
-// for you.
-
 export function mount(api) {
   api.el.innerHTML = `
     <div class="box">
@@ -35,7 +18,7 @@ export function mount(api) {
 
   let n = 0;
   api.on("pong", m => {
-    // the Pi echoed our timestamp back: the phone does the math
+
     const sent = Number(m.text());
     if (m.text() && isFinite(sent)) $("hsRtt").textContent = (performance.now() - sent).toFixed(0) + " ms";
     $("hsN").textContent = ++n;

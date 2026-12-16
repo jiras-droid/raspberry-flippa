@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# cross-build.sh - build the core + all libvipera modules for the Pi 4 (aarch64).
-#
-#   tools/cross-build.sh            build inside Docker (debian:trixie, same glibc as the device)
-#   tools/cross-build.sh --host     use the aarch64-linux-gnu-gcc installed on this machine
-#
-# Results:
-#   core/build-arm64/vipera-core-<ver>-aarch64.tar.gz   core binaries
-#   core/build-arm64/dist/                              install tree
-#   libvipera/out/<module>/                                 module bundles
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [ "${1:-}" != "--host" ] && [ -z "${VIPERA_IN_DOCKER:-}" ]; then

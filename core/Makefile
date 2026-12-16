@@ -1,7 +1,3 @@
-# vipera core
-#   make                      native build (for testing on a Linux PC / WSL2)
-#   make CROSS=aarch64-linux-gnu-   cross-compile for the Pi 4 (64-bit OS)
-#   make install DESTDIR=/path/to/rootfs
 CROSS   ?=
 CC      := $(CROSS)gcc
 CFLAGS  ?= -O2 -g
@@ -20,7 +16,6 @@ all: $(BUILD)/vipera $(BUILD)/vipera-runner $(BUILD)/viperactl
 $(BUILD)/vipera: $(CORE_SRC) $(wildcard src/*.h) $(wildcard include/vipera/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(LDFLAGS) -lm
 
-# The runner exports nothing to modules except the host table, so no -rdynamic.
 $(BUILD)/vipera-runner: $(RUN_SRC) $(wildcard src/*.h) $(wildcard src/hal/*.h) $(wildcard include/vipera/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(RUN_SRC) $(LDFLAGS) -ldl -lpthread
 
@@ -30,7 +25,6 @@ $(BUILD)/viperactl: src/viperactl.c | $(BUILD)
 $(BUILD):
 	mkdir -p $@
 
-# Test fixtures (not real modules): crash / hang / ok, used by tests/run-tests.sh
 FIXTURES := crash hang ok
 fixtures: $(addprefix $(BUILD)/fixtures/,$(addsuffix /module.so,$(FIXTURES)))
 $(BUILD)/fixtures/%/module.so: tests/fixture_%.c include/vipera/module.h
@@ -52,7 +46,6 @@ install: all
 	install -d $(DESTDIR)$(PREFIX)/share/vipera/web
 	install -m644 web/*                    $(DESTDIR)$(PREFIX)/share/vipera/web/
 
-# Core update tarball for `vipera-recovery core-update` (binaries only, no config)
 ARCH ?= $(if $(CROSS),$(patsubst %-linux-gnu-,%,$(CROSS)),$(shell uname -m))
 dist: all
 	rm -rf $(BUILD)/dist && $(MAKE) --no-print-directory install DESTDIR=$(abspath $(BUILD)/dist)

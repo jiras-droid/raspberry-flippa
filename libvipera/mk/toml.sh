@@ -1,6 +1,3 @@
-# shellcheck shell=bash
-# toml_get FILE SECTION KEY  -> prints the value of a simple TOML key
-# Handles: key = "str", key = 123, key = true, key = ["a","b"] (-> a,b)
 toml_get() {
   awk -v want_sec="$2" -v want_key="$3" '
     /^[[:space:]]*#/ { next }

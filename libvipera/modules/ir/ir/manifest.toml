@@ -1,6 +1,3 @@
-# ir - module manifest. See docs/04-plugin-abi.md.
-# Capture and replay infrared remotes
-
 [module]
 name = "ir"
 version = "0.1.0"
@@ -25,7 +22,6 @@ heartbeat_s = 10
 
 [legal]
 label = "SAFE"
-notes = "IR is unlicensed. Replays only what you captured."
 
 [deps]
 modules = []

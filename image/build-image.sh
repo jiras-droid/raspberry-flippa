@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# build-image.sh - build a flashable vipera .img (re-runnable).
-#
-#   ./image/build-image.sh              Docker build (Linux, or WSL2 + Docker Desktop on Windows)
-#   ./image/build-image.sh --native     run pi-gen directly (Debian/Ubuntu host, needs sudo)
-#   ./image/build-image.sh --xz         also write a compressed .img.xz
-#
-# Settings: image/vipera-image.conf (or VIPERA_IMAGE_CONF=/path/to/file).
-# Output:   image/out/vipera-<date>.img (+ .sha256)
-#
-# Steps: 1) cross-compile core + modules  2) fetch pinned pi-gen
-#        3) pi-gen stage0+stage1+stage-vipera  4) append recovery + data partitions
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMG=$ROOT/image
@@ -25,7 +14,6 @@ for a in "$@"; do
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
-# shellcheck source=vipera-image.conf
 . "$CONF"
 if [ -z "${FIRST_USER_PASS:-}" ] || [ "$FIRST_USER_PASS" = "CHANGE_ME" ]; then
   echo "Set FIRST_USER_PASS in $CONF first." >&2; exit 1
@@ -92,25 +80,18 @@ echo "== 4/4 add recovery + data partitions"
 rm -rf "$WORK/data" "$WORK/recovery" 2>/dev/null || sudo rm -rf "$WORK/data" "$WORK/recovery"
 D=$WORK/data R=$WORK/recovery
 mkdir -p "$D"/{modules,captures,config/modules,config/system-connections,logs/modules} "$R"/{core,updates}
-# ship every built module bundle (the stub + the Flipper-style set)
 for mod in "$ROOT"/libvipera/out/*/; do
   [ -f "$mod/module.so" ] || continue
   cp -a "$mod" "$D/modules/"
 done
 cat > "$D/config/vipera.conf" <<C
-# Persistent overrides for /etc/vipera/vipera.conf. Same format; only put the
-# keys you want to change here. Restart: sudo systemctl restart vipera
-#[core]
-#autostart = "hello-stub"
 
-# Phone control: reachable on every interface (hotspot, Wi-Fi, USB), port 80.
 [http]
 bind = "0.0.0.0"
 port = 80
 token = "$WEB_TOKEN"
 C
 cat > "$D/config/system-connections/vipera-hotspot.nmconnection" <<W
-# Fallback hotspot for phone control: used when no preferred network is in range.
 [connection]
 id=vipera-hotspot
 type=wifi
@@ -170,7 +151,6 @@ vipera recovery partition (mounted read-only at /recovery)
   updates/                  place for future update bundles
 T
 FINAL=$OUT/$IMG_NAME-$(date +%Y%m%d).img
-# fin_cmd W S IN OUT -> shell command (paths as seen by whoever runs it)
 fin_cmd() {
   echo "chown -R 1000:1000 $1/data/modules $1/data/captures $1/data/config/modules $1/data/logs" \
        "&& chown -R 0:0 $1/data/config/system-connections && chmod 700 $1/data/config/system-connections" \

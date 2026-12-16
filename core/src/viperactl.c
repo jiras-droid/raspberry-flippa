@@ -1,6 +1,3 @@
-/* viperactl - command-line client for the vipera control socket.
- *   viperactl list | status [name] | start <name> | stop [name] | rescan | ...
- * Socket: $VIPERA_CTL or /run/vipera/ctl.sock */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
