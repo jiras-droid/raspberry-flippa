@@ -4,15 +4,6 @@
 [library]
 abi = 1
 
-[modules.ble]
-path = "modules/ble/ble"
-version = "0.1.0"
-category = "ble"
-description = "Bluetooth LE scanner + GATT client (onboard radio, no extra hardware)"
-radio = "transmit-capable"
-legal = "OWN-DEVICES-ONLY"
-caps = ""
-
 [modules.gpio]
 path = "modules/hardware/gpio"
 version = "0.1.0"
